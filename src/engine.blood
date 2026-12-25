@@ -1,0 +1,628 @@
+/// Engine logic of tactics: resolver, automat, editor, input, options and the tick loop.
+namespace tactics
+
+pub fn build_blockers_excluding(tokens: [Token], exclude: i64) -> Vec<ColliderRef> {
+    let out: Vec<ColliderRef> = []
+    for i in 0..tokens.len() {
+        if i.to_i64() == exclude { continue }
+        let t = tokens[i]
+        if t.has_collider {
+            out.push(ColliderRef {
+                id: t.id.clone()
+                c: Collider { x: t.x, y: t.y, rad: t.rad, radius: t.radius, enabled: t.collider_enabled, sub: t.sub }
+            })
+        }
+    }
+    out
+}
+
+pub fn build_blockers_all(tokens: [Token]) -> Vec<ColliderRef> {
+    build_blockers_excluding(tokens, -1)
+}
+
+pub fn join_strings(xs: [str]) -> str {
+    let b = std.bytes.Bytes.new()
+    for i in 0..xs.len() {
+        if i > 0 { b.push_str(", ") }
+        b.push_str(xs[i])
+    }
+    b.to_str() ?? ""
+}
+
+priv fn insert_token(mut xs: Vec<Token>, idx: u64, move tok: Token) {
+    let n = xs.len()
+    if idx >= n {
+        xs.push(move tok)
+        return
+    }
+    let tail: Vec<Token> = []
+    while xs.len() > idx {
+        match xs.try_remove(idx) {
+            .Some(t) => tail.push(move t)
+            .None => break
+        }
+    }
+    xs.push(move tok)
+    while tail.len() > 0u64 {
+        match tail.try_remove(0u64) {
+            .Some(t) => xs.push(move t)
+            .None => break
+        }
+    }
+}
+
+pub fn contains_id(xs: [str], id: str) -> bool {
+    for x in xs {
+        if x == id { return true }
+    }
+    false
+}
+
+pub fn bool_str(v: bool) -> str {
+    if v { "true" } else { "false" }
+}
+
+pub fn token_has_move(t: Token) -> bool {
+    match t.kind {
+        .Wire | .ColliderToken | .Shooter | .Auto | .Rectangle | .Image => true
+        _ => false
+    }
+}
+
+/// ColliderToken.move: collider step check with optional debug pico and rollback.
+pub fn do_collider_move(mut tok: Token, cmd: u8, displ: f64, blockers: [ColliderRef], debug: bool, mut w: World) -> (bool, Vec<str>) {
+    let c = Collider { x: tok.x, y: tok.y, rad: tok.rad, radius: tok.radius, enabled: tok.collider_enabled, sub: tok.sub }
+    let cand = collider_move_step(c, cmd, displ)
+    let collisions: Vec<str> = []
+    for b in blockers {
+        if is_collisioning(cand, b.c) {
+            collisions.push(b.id.clone())
+        }
+    }
+    if collisions.len() > 0 {
+        if debug {
+            for t in mut w.tokens {
+                if contains_id(collisions, t.id) { t.delete = true }
+            }
+            let _ = cursor_apply(mut tok, cmd, displ)
+            let empty: Vec<str> = []
+            return (true, empty)
+        }
+        return (false, collisions)
+    }
+    let _ = cursor_apply(mut tok, cmd, displ)
+    (true, collisions)
+}
+
+/// Game.resolver: applies held command keys to the selected token.
+pub fn resolver(mut w: World) {
+    let ci: u64 = 0
+    while ci < w.mapkey.len() {
+        let cmd = w.mapkey[ci]
+        if cmd == CMD_FIRE {
+            if w.selected_index() is .Some(idx) {
+                if w.tokens[idx].kind is .Shooter {
+                    if w.tokens[idx].reloading && (w.now_ms - w.tokens[idx].shot_time_ms) >= 90.0 {
+                        w.tokens[idx].reloading = false
+                    }
+                    let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+                    let can_fire = !tok.reloading && tok.bullet_count != 0
+                    let bullet: Option<Token> = .None
+                    if can_fire {
+                        let center = tok.get_center()
+                        let bx = center.x + std.f64.cos(tok.rad) * 65.0
+                        let by = center.y + std.f64.sin(tok.rad) * 65.0
+                        let bid = "${tok.id}_${tok.bullet_count}"
+                        let b = new_bullet(bid, bx, by, tok.rad, 8.0)
+                        b.effect = w.effect
+                        b.start_time_ms = w.now_ms
+                        tok.bullet_count -= 1
+                        tok.reloading = true
+                        tok.shot_time_ms = w.now_ms
+                        bullet = .Some(move b)
+                        insert_token(mut w.tokens, idx, move tok)
+                    } else {
+                        insert_token(mut w.tokens, idx, move tok)
+                        w.engine_info = "scene.fire -> recargando/sin balas"
+                    }
+                    if bullet is .Some(b) {
+                        w.tokens.push(move b)
+                    }
+                }
+            }
+        } else {
+            w.engine_info = "scene.move -> ${cmd_name(cmd)} "
+            if w.selected_index() is .Some(idx) {
+                if token_has_move(w.tokens[idx]) {
+                    let kind = w.tokens[idx].kind
+                    if kind is .Wire {
+                        let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
+                        let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+                        let displ = tok.displ
+                        let (can_move, collisions) = wire_move_with_collision(mut tok, cmd, displ, blockers)
+                        insert_token(mut w.tokens, idx, move tok)
+                        w.engine_info = "${w.engine_info}canMove: ${bool_str(can_move)}, collisions: ${join_strings(collisions)}"
+                    } else if kind is .ColliderToken | .Shooter | .Auto {
+                        let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
+                        let dbg = w.debug_mode
+                        let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+                        let displ = tok.displ
+                        let (_, _) = do_collider_move(mut tok, cmd, displ, blockers, dbg, mut w)
+                        insert_token(mut w.tokens, idx, move tok)
+                    } else if kind is .Rectangle {
+                        let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+                        let displ = tok.displ
+                        let _ = rectangle_move(mut tok, cmd, displ)
+                        insert_token(mut w.tokens, idx, move tok)
+                    } else if kind is .Image {
+                        let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+                        let displ = tok.displ
+                        let _ = cursor_apply(mut tok, cmd, displ)
+                        insert_token(mut w.tokens, idx, move tok)
+                    }
+                }
+            }
+        }
+        ci += 1
+    }
+}
+
+/// Placeholder token used only in unreachable `try_remove` fallbacks.
+priv fn tok_dummy() -> Token {
+    new_point("", 0.0, 0.0)
+}
+
+pub fn projectile_move(mut t: Token) -> f64 {
+    if t.displ <= 0.0 { return -1.0 }
+    if t.project_range == 0.0 { return -1.0 }
+    if t.project_range > t.displ {
+        t.project_range -= t.displ
+    } else {
+        t.displ = t.project_range
+        t.project_range = 0.0
+    }
+    let dx = js_round(std.f64.cos(t.rad) * t.displ)
+    let dy = js_round(std.f64.sin(t.rad) * t.displ)
+    t.x = js_round(t.x + dx)
+    t.y = js_round(t.y + dy)
+    dx
+}
+
+priv fn effect_damage(mut w: World, hit_idx: u64) {
+    let (s, r) = next_random(w.rng)
+    w.rng = s
+    let dmg = js_round(r * 200.0)
+    if w.tokens[hit_idx].has_health {
+        w.tokens[hit_idx].health -= dmg
+        if w.tokens[hit_idx].health <= 0.0 {
+            w.tokens[hit_idx].health = 0.0
+            w.tokens[hit_idx].destroy = true
+        }
+    }
+}
+
+priv fn effect_spin(mut w: World, hit_idx: u64) {
+    let (s, r) = next_random(w.rng)
+    w.rng = s
+    w.tokens[hit_idx].rad -= js_round(r * 1.0)
+}
+
+priv fn effect_displace(mut w: World, hit_idx: u64) {
+    let (s, r) = next_random(w.rng)
+    w.rng = s
+    w.tokens[hit_idx].rad = js_round(r * 1.0)
+    let tok = match w.tokens.try_remove(hit_idx) { .Some(t) => t, .None => tok_dummy() }
+    if tok.has_collider {
+        let blockers = build_blockers_all(w.tokens)
+        let (_, _) = do_collider_move(mut tok, CMD_UP, 100.0, blockers, false, mut w)
+    } else if tok.kind is .Rectangle {
+        let _ = rectangle_move(mut tok, CMD_UP, 100.0)
+    } else {
+        let _ = cursor_apply(mut tok, CMD_UP, 100.0)
+    }
+    insert_token(mut w.tokens, hit_idx, move tok)
+}
+
+priv fn effect_split(mut w: World, hit_idx: u64) {
+    w.tokens[hit_idx].delete = true
+}
+
+priv fn effect_brick(mut w: World, bx: f64, by: f64) {
+    let b1 = new_collider_token("newbrick", bx, by, 0.0, "img/brick001_32x20.png", 32.0, 20.0)
+    b1.health = 150.0
+    b1.view_name = false
+    let b2 = new_collider_token("newbrick", bx + 32.0, by, 0.0, "img/brick001_32x20.png", 32.0, 20.0)
+    let b3 = new_collider_token("newbrick", bx - 32.0, by, 0.0, "img/brick001_32x20.png", 32.0, 20.0)
+    let b4 = new_collider_token("newbrick", bx, by + 20.0, 0.0, "img/brick001_32x20.png", 32.0, 20.0)
+    w.tokens.push(move b1)
+    w.tokens.push(move b2)
+    w.tokens.push(move b3)
+    w.tokens.push(move b4)
+}
+
+pub fn apply_effect(mut w: World, hit_idx: u64, eff: u8, bx: f64, by: f64) {
+    let chosen = eff
+    if eff == EFFECT_RND {
+        let (s, r) = next_random(w.rng)
+        w.rng = s
+        let sel = std.f64.floor(r * 3.0).to_u64()
+        chosen = if sel == 1u64 { EFFECT_SPIN } else { EFFECT_DAMAGE }
+    }
+    if chosen == EFFECT_DAMAGE { effect_damage(mut w, hit_idx) }
+    else if chosen == EFFECT_SPIN { effect_spin(mut w, hit_idx) }
+    else if chosen == EFFECT_DISPLACE { effect_displace(mut w, hit_idx) }
+    else if chosen == EFFECT_SPLIT { effect_split(mut w, hit_idx) }
+    else if chosen == EFFECT_BRICK { effect_brick(mut w, bx, by) }
+}
+
+priv fn apply_bullet_effect(mut w: World, hit_id: str, bullet: Token) {
+    if find_token_index(w.tokens, hit_id) is .Some(hit_idx) {
+        if bullet.effect != EFFECT_NONE {
+            apply_effect(mut w, hit_idx, bullet.effect, bullet.x, bullet.y)
+        }
+    }
+}
+
+/// Port of Engine.automat: cleanup, auto-token plans, projectiles, wire intersections.
+pub fn automat(mut w: World) {
+    let before = w.tokens.len()
+    let i: u64 = w.tokens.len()
+    let k = i
+    while k > 0 {
+        k -= 1
+        if w.tokens[k].delete {
+            let _ = w.tokens.try_remove(k)
+        }
+    }
+    if w.tokens.len() != before {
+        w.reload_token_index_after_cleanup()
+    }
+
+    let idx: u64 = 0
+    while idx < w.tokens.len() {
+        let kind = w.tokens[idx].kind
+        if kind is .Auto {
+            let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+            if tok.plan.len() > 0 {
+                let last = tok.plan.len() - 1
+                let order = tok.plan[last]
+                let j = last
+                while j > 0 {
+                    tok.plan[j] = tok.plan[j - 1]
+                    j -= 1
+                }
+                tok.plan[0] = order
+                let blockers = build_blockers_all(w.tokens)
+                let (_, _) = do_collider_move(mut tok, order, 2.0, blockers, false, mut w)
+            }
+            insert_token(mut w.tokens, idx, move tok)
+        } else if kind is .Bullet {
+            let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+            let blockers = build_blockers_all(w.tokens)
+            let c = Collider { x: tok.x, y: tok.y, rad: tok.rad, radius: tok.radius, enabled: tok.collider_enabled, sub: tok.sub }
+            let cand = collider_move_step(c, CMD_UP, tok.displ)
+            let collisions: Vec<str> = []
+            for b in blockers {
+                if is_collisioning(cand, b.c) {
+                    collisions.push(b.id.clone())
+                }
+            }
+            let can_move = collisions.len() == 0
+            if !can_move || tok.project_range == 0.0 {
+                tok.displ = 0.0
+                tok.delete = true
+                if collisions.len() > 0 {
+                    apply_bullet_effect(mut w, collisions[0], tok)
+                }
+            } else {
+                let _ = projectile_move(mut tok)
+            }
+            insert_token(mut w.tokens, idx, move tok)
+        }
+
+        // Selected wire intersection bookkeeping (for every token in the loop, as in tactics.ts).
+        let cur_kind = w.tokens[idx].kind
+        if cur_kind is .Wire {
+            if w.selected_index() is .Some(sidx) {
+                if w.tokens[sidx].id == w.tokens[idx].id {
+                    let ints: Vec<Token> = []
+                    let j: u64 = 0
+                    while j < w.tokens.len() {
+                        if j != idx && w.tokens[j].kind is .Wire {
+                            let pts = wire_intersections(w.tokens[idx], w.tokens[j])
+                            for p in pts {
+                                let seq = w.next_point_seq
+                                w.next_point_seq += 1
+                                let ip = new_point("point_${seq}", p.x, p.y)
+                                ip.color = C_ORANGE
+                                ints.push(move ip)
+                            }
+                        }
+                        j += 1
+                    }
+                    w.intersections = ints
+                    let b = std.bytes.Bytes.new()
+                    b.push_str("# ${w.tokens[idx].message} # ${w.tokens[idx].id} Centro:-> [${fmt_num(w.tokens[idx].x)},${fmt_num(w.tokens[idx].y)}] Vértices: ")
+                    for p in w.tokens[idx].points {
+                        b.push_str("[${fmt_num(p.x)} , ${fmt_num(p.y)}] ")
+                    }
+                    w.message = b.to_str() ?? ""
+                }
+            }
+        }
+        if w.intersections.len() > 0 && w.tokens[idx].kind is .Wire {
+            w.tokens[idx].config_enabled = false
+        }
+        idx += 1
+    }
+}
+
+pub fn center_on(mut w: World, idx: u64) {
+    if idx >= w.tokens.len() { return }
+    let t = w.tokens[idx]
+    w.cam_x = (w.w / (2.0 * w.scale)) - t.x
+    w.cam_y = (w.h / (2.0 * w.scale)) - t.y
+}
+
+pub fn center(mut w: World) {
+    if w.selected_index() is .Some(idx) {
+        center_on(mut w, idx)
+    }
+}
+
+/// Scene.drawScene: throttle render by fps, telemetry, auto-FPS; returns true if it rendered.
+pub fn tick(mut w: World, now_ms: f64) -> bool {
+    w.now_ms = now_ms
+    let run_logic = if !w.logic_started {
+        w.logic_started = true
+        w.last_logic_ms = now_ms
+        true
+    } else if now_ms - w.last_logic_ms >= 16.0 {
+        w.last_logic_ms = now_ms
+        true
+    } else {
+        false
+    }
+    if run_logic && !w.pause {
+        resolver(mut w)
+        automat(mut w)
+    }
+
+    let rendered = false
+    let elapsed = now_ms - w.last_time_ms
+    if elapsed >= (1000.0 / w.fps) {
+        center(mut w)
+        render_build(mut w)
+        w.last_time_ms = now_ms
+        rendered = true
+    }
+    w.intervals.push(now_ms)
+    if w.intervals.len() > 40 {
+        let _ = w.intervals.try_remove(0)
+    }
+    let avg = if w.intervals.len() > 1 {
+        let sum = 0.0
+        let n = w.intervals.len()
+        for i in 0..(n - 1) {
+            sum += w.intervals[i + 1] - w.intervals[i]
+        }
+        sum / (n - 1).to_f64()
+    } else { 0.0 }
+    let real_fps = if avg > 0.0 { js_round(1000.0 / avg) } else { 0.0 }
+    if w.auto_fps {
+        if avg > 22.0 && w.fps > 1.0 { w.fps = js_round(w.fps / 1.1) }
+        if avg < 17.0 && w.fps < 60.0 { w.fps = w.fps + 1.0 }
+    }
+    w.avg_interval = avg
+    w.real_fps = real_fps
+    rendered
+}
+
+// ── Editor and input ────────────────────────────────────────────────────────────────────────
+
+pub fn key_press(mut w: World, code: u32) {
+    if code == 110u32 {
+        if w.drawing.len() == 0 { return }
+        let first = w.drawing[0]
+        let id = "wiretoken${w.tokens.len()}"
+        let wt = new_wire(id, first.x, first.y)
+        for p in w.drawing {
+            wt.points.push(Pt { x: p.x, y: p.y })
+        }
+        wire_set_center(mut wt)
+        w.tokens.push(move wt)
+        let _ = w.set_token(id)
+        w.drawing.clear()
+    } else if code == 100u32 {
+        w.drawing.clear()
+    } else if code == 115u32 {
+        let wt = new_wire("demo", 0.0, 0.0)
+        wire_load(mut wt, Pt { x: -250.0, y: 0.0 })
+        wire_load(mut wt, Pt { x: 250.0, y: 0.0 })
+        w.tokens.push(move wt)
+        let _ = w.set_token("demo")
+        w.drawing.clear()
+    }
+}
+
+pub fn canvas_click(mut w: World, client_x: f64, client_y: f64) {
+    let map_x = round_coord(client_x - w.cam_x)
+    let map_y = round_coord(client_y - w.cam_y)
+    let seq = w.next_point_seq
+    w.next_point_seq += 1
+    let p = new_point("P_${seq}", map_x, map_y)
+    w.drawing.push(move p)
+}
+
+fn key_to_cmd(code: u32) -> Option<u8> {
+    match code {
+        37u32 => .Some(CMD_LEFT)
+        38u32 => .Some(CMD_UP)
+        39u32 => .Some(CMD_RIGHT)
+        40u32 => .Some(CMD_DOWN)
+        32u32 => .Some(CMD_FIRE)
+        _ => .None
+    }
+}
+
+pub fn key_down(mut w: World, code: u32) {
+    let cmd = key_to_cmd(code)
+    if cmd is .Some(c) {
+        let found = false
+        for x in w.mapkey {
+            if x == c { found = true }
+        }
+        if !found {
+            w.mapkey.push(c)
+        }
+    }
+}
+
+pub fn key_up(mut w: World, code: u32) {
+    let cmd = key_to_cmd(code)
+    if cmd is .Some(c) {
+        let i: u64 = 0
+        while i < w.mapkey.len() {
+            if w.mapkey[i] == c {
+                let _ = w.mapkey.try_remove(i)
+                return
+            }
+            i += 1
+        }
+    }
+}
+
+pub fn set_option(mut w: World, opt: u32, value: bool) {
+    if opt == 0u32 { w.grid_enabled = value }
+    else if opt == 1u32 { w.view_colliders = value }
+    else if opt == 2u32 { w.auto_fps = value }
+    else if opt == 3u32 { w.viewport_enabled = value }
+    else if opt == 4u32 {
+        if w.selected_index() is .Some(idx) {
+            if w.tokens[idx].has_collider {
+                w.tokens[idx].collider_enabled = value
+            }
+        }
+    }
+    else if opt == 5u32 { w.view_ids = value }
+    else if opt == 6u32 { w.debug_mode = value }
+}
+
+pub fn stop_go(mut w: World) {
+    w.pause = !w.pause
+}
+
+pub fn zoom(mut w: World, delta: f64) {
+    let s = w.scale + delta
+    w.scale = std.f64.max(0.1, std.f64.min(10.0, s))
+}
+
+pub fn set_effect(mut w: World, effect: u32) {
+    if effect >= EFFECT_RND.to_u32() && effect <= EFFECT_BRICK.to_u32() {
+        w.effect = effect.to_u8()
+    }
+}
+
+pub fn resize(mut w: World, width: f64, height: f64) {
+    w.w = width
+    w.h = height
+}
+
+pub fn select_token(mut w: World, id: str) -> bool {
+    w.set_token(id)
+}
+
+test "tick runs logic and renders at 60fps" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let r1 = tick(mut w, 20.0)
+    assert r1
+    assert w.arr_len == 3
+    let r2 = tick(mut w, 30.0)
+    assert !r2
+    let r3 = tick(mut w, 40.0)
+    assert r3
+}
+
+test "keyboard mapkey deduplicates and removes on keyup" {
+    let w = new_world("general", 0.0)
+    key_down(mut w, 38u32)
+    key_down(mut w, 38u32)
+    key_down(mut w, 32u32)
+    assert w.mapkey.len() == 2
+    assert w.mapkey[0] == CMD_UP
+    assert w.mapkey[1] == CMD_FIRE
+    key_up(mut w, 38u32)
+    assert w.mapkey.len() == 1
+    assert w.mapkey[0] == CMD_FIRE
+}
+
+test "editor n/d/s and canvas click" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    canvas_click(mut w, 10.0, 20.0)
+    canvas_click(mut w, 30.0, 40.0)
+    assert w.drawing.len() == 2
+    key_press(mut w, 110u32) // n
+    assert w.drawing.len() == 0
+    assert w.tokens.len() == 4
+    assert w.tokens[3].kind is .Wire
+    assert w.tokens[3].points.len() == 2
+    assert w.has_token_id && w.token_id == "wiretoken3"
+    key_press(mut w, 115u32) // s
+    assert w.has_token_id && w.token_id == "demo"
+    assert w.tokens.len() == 5
+    canvas_click(mut w, 10.0, 20.0)
+    key_press(mut w, 100u32) // d
+    assert w.drawing.len() == 0
+}
+
+test "stop-go pauses logic" {
+    let w = new_world("general", 0.0)
+    resize(mut w, 800.0, 600.0)
+    stop_go(mut w)
+    assert w.pause
+    key_down(mut w, 38u32)
+    let _ = tick(mut w, 20.0)
+    let selected_idx = w.selected_index() ?? 0u64
+    let x0 = w.tokens[selected_idx].x
+    let _ = tick(mut w, 40.0)
+    assert w.tokens[selected_idx].x == x0
+}
+
+test "options and selection update world state" {
+    let w = new_world("general", 0.0)
+    set_option(mut w, 0u32, false)
+    assert !w.grid_enabled
+    set_option(mut w, 1u32, true)
+    assert w.view_colliders
+    set_option(mut w, 2u32, false)
+    assert !w.auto_fps
+    set_option(mut w, 3u32, false)
+    assert !w.viewport_enabled
+    set_option(mut w, 5u32, true)
+    assert w.view_ids
+    set_option(mut w, 6u32, true)
+    assert w.debug_mode
+    assert select_token(mut w, "auto1")
+    assert w.token_id == "auto1"
+    set_option(mut w, 4u32, false)
+    let idx = w.token_index.to_u64()
+    assert !w.tokens[idx].collider_enabled
+    set_effect(mut w, EFFECT_SPIN.to_u32())
+    assert w.effect == EFFECT_SPIN
+    zoom(mut w, -0.1)
+    assert w.scale == 0.9
+}
+
+test "player moves with arrow command and stays in sync" {
+    let w = new_world("general", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let idx = w.selected_index() ?? 0u64
+    let x0 = w.tokens[idx].x
+    // block1 is near (250,50), player at (50,50) heading 0.3 rad
+    key_down(mut w, 38u32)
+    let _ = tick(mut w, 20.0)
+    // first logic tick moves player unless colliding; with no blockers nearby it advances
+    assert w.tokens[idx].x != x0 || w.tokens[idx].y != 50.0
+}

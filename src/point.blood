@@ -1,0 +1,114 @@
+/// 2D points, cursor motion and command codes shared by the engine.
+namespace tactics
+
+pub const PI: f64 = 3.141592653589793
+pub const TAU: f64 = 6.283185307179586
+
+/// Command codes used by the engine, controller and auto-token plans.
+pub const CMD_UP: u8 = 0u8
+pub const CMD_DOWN: u8 = 1u8
+pub const CMD_LEFT: u8 = 2u8
+pub const CMD_RIGHT: u8 = 3u8
+pub const CMD_FIRE: u8 = 4u8
+pub const CMD_UNKNOWN: u8 = 5u8
+
+pub fn cmd_name(cmd: u8) -> str {
+    match cmd {
+        CMD_UP => "up"
+        CMD_DOWN => "down"
+        CMD_LEFT => "left"
+        CMD_RIGHT => "right"
+        CMD_FIRE => "fire"
+        _ => "rigth"
+    }
+}
+
+pub fn parse_cmd(s: str) -> u8 {
+    if s == "up" { CMD_UP }
+    else if s == "down" { CMD_DOWN }
+    else if s == "left" { CMD_LEFT }
+    else if s == "right" { CMD_RIGHT }
+    else if s == "fire" { CMD_FIRE }
+    else { CMD_UNKNOWN }
+}
+
+/// Plain coordinate pair (the geometric `Point` of the original).
+@derive(Copy, Eq)
+pub struct Pt {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+}
+
+pub fn Pt.new(x: f64, y: f64) -> Pt { Pt { x, y } }
+
+/// Rounds both coordinates like `Point.placeAt`.
+pub fn Pt.rounded(x: f64, y: f64) -> Pt {
+    Pt { x: round_coord(x), y: round_coord(y) }
+}
+
+/// Result of a cursor/tank movement step.
+@derive(Copy)
+pub struct MoveResult {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub dx: f64 = 0.0
+    pub dy: f64 = 0.0
+    pub rad: f64 = 0.0
+    pub displ: f64 = 0.0
+}
+
+/// Port of `CursorPoint.move`: turn or move in the current heading, then normalise radians.
+pub fn cursor_move(x: f64, y: f64, rad: f64, grad: f64, displ: f64, cmd: u8) -> MoveResult {
+    let r = rad
+    let d = displ
+    if cmd == CMD_LEFT { r = r - grad; d = 0.0 }
+    else if cmd == CMD_RIGHT { r = r + grad; d = 0.0 }
+    else if cmd == CMD_DOWN { d = -d }
+    let dx = std.f64.cos(r) * d
+    let dy = std.f64.sin(r) * d
+    let nx = round_coord(x + dx)
+    let ny = round_coord(y + dy)
+    let nr = r % TAU
+    if nr < 0.0 { nr = nr + TAU }
+    MoveResult { x: nx, y: ny, dx, dy, rad: nr, displ: d }
+}
+
+/// Rounds both coordinates of a point.
+pub fn place_pt(x: f64, y: f64) -> Pt {
+    Pt { x: round_coord(x), y: round_coord(y) }
+}
+
+/// Position relative to a camera offset (rounded).
+pub fn rel_pos(x: f64, y: f64, off_x: f64, off_y: f64, has_offset: bool) -> Pt {
+    if has_offset { Pt.rounded(x + off_x, y + off_y) } else { Pt.rounded(x, y) }
+}
+
+test "cursor move forward and rotate" {
+    let r = cursor_move(0.0, 0.0, 0.0, PI / 18.0, 5.0, CMD_UP)
+    assert r.x == 5.0 && r.y == 0.0
+    assert r.dx == 5.0
+    let l = cursor_move(0.0, 0.0, 0.0, PI / 18.0, 5.0, CMD_LEFT)
+    assert l.x == 0.0 && l.y == 0.0
+    assert l.rad == TAU - PI / 18.0
+    let d = cursor_move(0.0, 0.0, 0.0, PI / 18.0, 5.0, CMD_DOWN)
+    assert d.x == -5.0 && d.y == 0.0
+}
+
+test "cursor move with 90 degree heading" {
+    let r = cursor_move(0.0, 0.0, PI / 2.0, PI / 18.0, 10.0, CMD_UP)
+    assert r.x == 0.0 && r.y == 10.0
+}
+
+test "unknown command moves forward like the original default branch" {
+    let r = cursor_move(0.0, 0.0, 0.0, PI / 18.0, 2.0, CMD_UNKNOWN)
+    assert r.x == 2.0 && r.y == 0.0
+}
+
+test "rel_pos and place_pt round like Math.round" {
+    let p = place_pt(10.7, 20.3)
+    assert p.x == 11.0 && p.y == 20.0
+    let q = rel_pos(10.7, 20.3, 5.0, -5.0, true)
+    assert q.x == 16.0 && q.y == 15.0
+    let z = rel_pos(10.7, 20.3, 0.0, 0.0, false)
+    assert z.x == 11.0 && z.y == 20.0
+}

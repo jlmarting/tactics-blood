@@ -1,0 +1,294 @@
+/// World state: scene, tokens, buffers, telemetry and scenario construction.
+namespace tactics
+
+pub struct World {
+    pub tokens: Vec<Token> = []
+    pub drawing: Vec<Token> = []
+    pub intersections: Vec<Token> = []
+    pub engine_info: str = ""
+    pub message: str = " - - - "
+    pub token_index: i64 = 0
+    pub token_id: str = ""
+    pub has_token_id: bool = false
+    pub pause: bool = false
+    pub cam_x: f64 = 500.0
+    pub cam_y: f64 = 500.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+    pub scale: f64 = 1.0
+    pub viewport_enabled: bool = true
+    pub viewport_x: f64 = 0.0
+    pub viewport_y: f64 = 0.0
+    pub fps: f64 = 60.0
+    pub real_fps: f64 = 0.0
+    pub avg_interval: f64 = 0.0
+    pub grid_enabled: bool = true
+    pub view_colliders: bool = false
+    pub view_ids: bool = false
+    pub debug_mode: bool = false
+    pub auto_fps: bool = true
+    pub grid_granularity: f64 = 50.0
+    pub effect: u8 = EFFECT_DAMAGE
+    pub build_example: str = "general"
+    pub mapkey: Vec<u8> = []
+    pub arr_len: u64 = 0
+    pub last_time_ms: f64 = 0.0
+    pub last_logic_ms: f64 = 0.0
+    pub logic_started: bool = false
+    pub intervals: Vec<f64> = []
+    pub rng: u64 = 0x1234_5678_9abc_def0u64
+    pub now_ms: f64 = 0.0
+    pub render_buf: Vec<u8> = []
+    pub snap_buf: Vec<u8> = []
+    pub next_point_seq: u64 = 0
+}
+
+pub fn find_token_index(tokens: [Token], id: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < tokens.len() {
+        if tokens[i].id == id { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn World.set_token(mut w: World, id: str) -> bool {
+    let found = find_token_index(w.tokens, id)
+    match found {
+        .Some(idx) => {
+            w.token_index = idx.to_i64()
+            w.token_id = id.clone()
+            w.has_token_id = true
+            let t = w.tokens[idx]
+            let p = t.get_rel_pos(0.0, 0.0, false)
+            w.viewport_x = p.x
+            w.viewport_y = p.y
+            true
+        }
+        .None => false
+    }
+}
+
+pub fn World.selected_index(w: World) -> Option<u64> {
+    if w.token_index < 0 { return .None }
+    let idx = w.token_index.to_u64()
+    if idx < w.tokens.len() { .Some(idx) } else { .None }
+}
+
+pub fn World.reload_token_index_after_cleanup(mut w: World) {
+    if !w.has_token_id {
+        w.token_index = -1
+        return
+    }
+    match find_token_index(w.tokens, w.token_id) {
+        .Some(idx) => w.token_index = idx.to_i64()
+        .None => w.token_index = -1
+    }
+}
+
+priv fn add_plan(mut t: Token, items: [str]) {
+    for i in 0..items.len() {
+        t.plan.push(parse_cmd(items[i]))
+    }
+}
+
+/// Builds the `World` for a fresh Game (scenario + initial selection) and returns it.
+pub fn new_world(build_example: str, now_ms: f64) -> World {
+    let w = World {
+        tokens: []
+        drawing: []
+        intersections: []
+        engine_info: ""
+        message: " - - - "
+        token_index: 0
+        token_id: ""
+        has_token_id: false
+        pause: false
+        cam_x: 500.0
+        cam_y: 500.0
+        w: 0.0
+        h: 0.0
+        scale: 1.0
+        viewport_enabled: true
+        viewport_x: 0.0
+        viewport_y: 0.0
+        fps: 60.0
+        real_fps: 0.0
+        avg_interval: 0.0
+        grid_enabled: true
+        view_colliders: false
+        view_ids: false
+        debug_mode: false
+        auto_fps: true
+        grid_granularity: 50.0
+        effect: EFFECT_DAMAGE
+        build_example: build_example.clone()
+        mapkey: []
+        arr_len: 0
+        last_time_ms: now_ms
+        last_logic_ms: now_ms
+        logic_started: false
+        intervals: []
+        rng: 0x1234_5678_9abc_def0u64
+        now_ms
+        render_buf: []
+        snap_buf: []
+        next_point_seq: 1
+    }
+    build_scenario(mut w)
+    let _ = w.set_token("one")
+    w
+}
+
+priv fn player_token() -> Token {
+    let t = new_shooter("one", 50.0, 50.0, 0.3, "img/token.png", 141.0, 50.0)
+    t.displ = 5.0
+    t.sub = true
+    t.view_name = false
+    t.selectable = true
+    t
+}
+
+priv fn push_brick_wall_1(mut w: World) {
+    let i: u64 = 0
+    while i < 10 {
+        let j: u64 = 0
+        while j < 10 {
+            let id = "brick1_${i}_${j}"
+            let b = new_collider_token(id, -500.0 + 32.0 * i.to_f64(), -900.0 + 20.0 * j.to_f64(), 0.0, "img/brick001_32x20.png", 32.0, 20.0)
+            b.health = 150.0
+            b.view_name = false
+            w.tokens.push(move b)
+            j += 1
+        }
+        i += 1
+    }
+}
+
+priv fn push_brick_wall_2(mut w: World) {
+    let i: u64 = 0
+    while i < 10 {
+        let j: u64 = 0
+        while j < 10 {
+            let id = "brick2_${i}_${j}"
+            let b = new_collider_token(id, -500.0 + 20.0 * i.to_f64(), -200.0 + 32.0 * j.to_f64(), 1.5708, "img/brick001_32x20.png", 32.0, 20.0)
+            b.health = 150.0
+            b.view_name = false
+            w.tokens.push(move b)
+            j += 1
+        }
+        i += 1
+    }
+}
+
+priv fn build_scenario(mut w: World) {
+    if w.build_example == "general" {
+        push_brick_wall_1(mut w)
+        push_brick_wall_2(mut w)
+
+        let the_grass1 = new_image("grass1", 0.0, 0.0, 2.0, "img/grass.png", 150.0, 100.0)
+        let the_grass2 = new_image("grass2", 0.0, -500.0, 0.0, "img/grass.png", 150.0, 100.0)
+        let the_grass3 = new_image("grass3", 0.0, 500.0, 0.0, "img/grass.png", 150.0, 100.0)
+        let the_grass4 = new_image("grass4", 500.0, 0.0, 0.0, "img/grass.png", 150.0, 100.0)
+
+        let block4 = new_collider_token("block4", 150.0, 680.0, 0.0, "img/concrete_block.png", 237.0, 150.0)
+        block4.view_name = false
+
+        let auto1 = new_auto("auto1", 550.0, 670.0, 0.0, "img/token_winter.png", 141.0, 50.0)
+        let auto_plan = ["up", "up", "up", "up", "up", "left", "up", "left"]
+        add_plan(mut auto1, auto_plan)
+        auto1.sub = true
+        auto1.view_name = false
+        auto1.selectable = true
+
+        let auto2 = new_auto("auto2", 150.0, 340.0, 0.0, "img/token_winter.png", 141.0, 50.0)
+        add_plan(mut auto2, auto_plan)
+        auto2.view_name = false
+        auto2.selectable = true
+
+        let auto3 = new_auto("auto3", 450.0, 440.0, 0.0, "img/token_winter.png", 141.0, 50.0)
+        let auto3_plan = ["up", "up", "rigth", "right", "right", "right"]
+        add_plan(mut auto3, auto3_plan)
+        auto3.view_name = false
+        auto3.selectable = true
+
+        let auto4 = new_auto("auto4", 450.0, 140.0, 3.1416 / 2.0, "img/token.png", 141.0, 50.0)
+        let auto4_plan = ["up", "up", "up", "up", "up", "up", "up", "up"]
+        let k: u64 = 0
+        while k < 3 {
+            add_plan(mut auto4, auto4_plan)
+            k += 1
+        }
+        auto4.view_name = false
+        auto4.selectable = true
+
+        let block1 = new_collider_token("block1", 250.0, 50.0, 0.0, "img/concrete_block.png", 237.0, 150.0)
+        block1.sub = true
+        block1.view_name = false
+        block1.selectable = true
+
+        let block2 = new_collider_token("block2", 725.0, 150.0, 0.0, "img/concrete_block.png", 237.0, 150.0)
+        block2.view_name = false
+
+        let block3 = new_collider_token("block3", 750.0, 540.0, 0.0, "img/concrete_block.png", 237.0, 150.0)
+        block3.view_name = false
+        block3.selectable = true
+
+        let player = player_token()
+        // push order of tactics.ts buildScenario('general')
+        w.tokens.push(move block2)
+        w.tokens.push(move block1)
+        w.tokens.push(move player)
+        w.tokens.push(move the_grass1)
+        w.tokens.push(move the_grass2)
+        w.tokens.push(move the_grass3)
+        w.tokens.push(move the_grass4)
+        w.tokens.push(move block3)
+        w.tokens.push(move block4)
+        w.tokens.push(move auto1)
+        w.tokens.push(move auto2)
+        w.tokens.push(move auto3)
+        w.tokens.push(move auto4)
+    } else if w.build_example == "rectangles" {
+        let rect1 = new_rectangle("rectangle1", 0.0, -250.0, 400.0, 120.0)
+        let rect2 = new_rectangle("rectangle2", 125.0, 0.0, 120.0, 300.0)
+        let player = player_token()
+        w.tokens.push(move rect2)
+        w.tokens.push(move rect1)
+        w.tokens.push(move player)
+    }
+}
+
+test "general scenario token count and key tokens" {
+    let w = new_world("general", 0.0)
+    // 100 + 100 bricks + 13 other tokens (block2, block1, one, 4 grass, block3, block4, 4 autos)
+    assert w.tokens.len() == 213
+    assert w.has_token_id && w.token_id == "one"
+    let sel = w.selected_index() ?? 999u64
+    assert sel < w.tokens.len()
+    assert w.tokens[sel].id == "one"
+    assert w.tokens[sel].kind is .Shooter
+    assert w.tokens[sel].sub
+    assert w.tokens[sel].displ == 5.0
+    assert w.tokens[sel].bullet_count == 2000
+}
+
+test "rectangles scenario order and selection" {
+    let w = new_world("rectangles", 0.0)
+    assert w.tokens.len() == 3
+    assert w.tokens[0].id == "rectangle2"
+    assert w.tokens[1].id == "rectangle1"
+    assert w.tokens[2].id == "one"
+    assert w.token_index == 2
+    assert w.build_example == "rectangles"
+}
+
+test "set_token finds by id and rejects unknown" {
+    let w = new_world("general", 0.0)
+    assert w.set_token("block1")
+    assert w.token_id == "block1"
+    let idx = w.token_index.to_u64()
+    assert w.tokens[idx].id == "block1"
+    assert !w.set_token("nope")
+    assert w.token_id == "block1"
+}

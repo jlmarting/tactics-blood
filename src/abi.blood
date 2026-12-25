@@ -1,0 +1,207 @@
+/// C/WASM ABI exported to the web host: opaque World handle, ticks, display list and snapshot.
+namespace tactics
+
+pub const TACTICS_ABI_VERSION: u32 = 1u32
+
+priv fn copy_min(src: [u8], mut out: [u8]) -> i64 {
+    let total = src.len
+    let lim = if out.len < total { out.len } else { total }
+    let i: u64 = 0
+    while i < lim {
+        out[i] = src[i]
+        i += 1
+    }
+    total.to_i64()
+}
+
+priv fn copy_render(handle: u64, mut out: [u8]) -> i64 {
+    let data = std.hot.try_with_box_mut<World, Vec<u8>>(handle, |mut w: World| -> Vec<u8> {
+        if w.render_buf.len() == 0 {
+            render_build(mut w)
+        }
+        w.render_buf.clone()
+    })
+    match data {
+        .Some(buf) => copy_min(buf.view_of(), mut out)
+        .None => -1i64
+    }
+}
+
+priv fn copy_snapshot(handle: u64, mut out: [u8]) -> i64 {
+    let data = std.hot.try_with_box_mut<World, Vec<u8>>(handle, |mut w: World| -> Vec<u8> {
+        snapshot_build(mut w)
+        w.snap_buf.clone()
+    })
+    match data {
+        .Some(buf) => copy_min(buf.view_of(), mut out)
+        .None => -1i64
+    }
+}
+
+@export("tactics_abi_version")
+pub fn abi_version() -> u32 { TACTICS_ABI_VERSION }
+
+@export("tactics_new")
+pub fn c_new(build: [u8], now_ms: f64) -> u64 {
+    let raw: str = std.text.from_utf8_lossy(build)
+    let name: str = if raw == "rectangles" { raw } else { "general" }
+    match std.hot.try_box_new<World>(new_world(name, now_ms)) {
+        .Ok(h) => h
+        .Err(_) => 0u64
+    }
+}
+
+@export("tactics_free")
+pub fn c_free(handle: u64) -> u32 {
+    if std.hot.try_box_drop<World>(handle) { 1u32 } else { 0u32 }
+}
+
+@export("tactics_tick")
+pub fn c_tick(handle: u64, now_ms: f64) -> i32 {
+    let r = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        tick(mut w, now_ms)
+    })
+    match r {
+        .Some(v) => if v { 1i32 } else { 0i32 }
+        .None => -1i32
+    }
+}
+
+@export("tactics_render")
+pub fn c_render(handle: u64, mut out: [u8]) -> i64 {
+    copy_render(handle, mut out)
+}
+
+@export("tactics_snapshot")
+pub fn c_snapshot(handle: u64, mut out: [u8]) -> i64 {
+    copy_snapshot(handle, mut out)
+}
+
+@export("tactics_resize")
+pub fn c_resize(handle: u64, width: f64, height: f64) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        resize(mut w, width, height)
+        true
+    })
+}
+
+@export("tactics_key_down")
+pub fn c_key_down(handle: u64, code: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        key_down(mut w, code)
+        true
+    })
+}
+
+@export("tactics_key_up")
+pub fn c_key_up(handle: u64, code: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        key_up(mut w, code)
+        true
+    })
+}
+
+@export("tactics_key_press")
+pub fn c_key_press(handle: u64, code: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        key_press(mut w, code)
+        true
+    })
+}
+
+@export("tactics_canvas_click")
+pub fn c_canvas_click(handle: u64, client_x: f64, client_y: f64) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        canvas_click(mut w, client_x, client_y)
+        true
+    })
+}
+
+@export("tactics_set_option")
+pub fn c_set_option(handle: u64, option: u32, value: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        set_option(mut w, option, value != 0u32)
+        true
+    })
+}
+
+@export("tactics_stop_go")
+pub fn c_stop_go(handle: u64) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        stop_go(mut w)
+        true
+    })
+}
+
+@export("tactics_zoom")
+pub fn c_zoom(handle: u64, delta: f64) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        zoom(mut w, delta)
+        true
+    })
+}
+
+@export("tactics_select_token")
+pub fn c_select_token(handle: u64, raw: [u8]) -> u32 {
+    let id: str = std.text.from_utf8_lossy(raw)
+    if id.len() == 0 { return 0u32 }
+    let r = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        select_token(mut w, id)
+    })
+    match r { .Some(v) => if v { 1u32 } else { 0u32 }, .None => 0u32 }
+}
+
+@export("tactics_set_effect")
+pub fn c_set_effect(handle: u64, effect: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        set_effect(mut w, effect)
+        true
+    })
+}
+
+test "ABI new, snapshot, render and free" {
+    let h = c_new(b"general", 0.0)
+    assert h != 0u64
+    assert abi_version() == 1u32
+    c_resize(h, 800.0, 600.0)
+    assert c_tick(h, 20.0) == 1i32
+    let snap: [u8; 256] = [0u8; 256]
+    let sn = c_snapshot(h, mut snap)
+    assert sn > 80i64
+    let total = snap[0].to_u32() | (snap[1].to_u32() << 8u32) | (snap[2].to_u32() << 16u32) | (snap[3].to_u32() << 24u32)
+    assert total == 213u32
+    let buf: [u8; 1024] = [0u8; 1024]
+    let rn = c_render(h, mut buf)
+    assert rn > 32i64
+    assert c_free(h) == 1u32
+    assert c_free(h) == 0u32
+}
+
+test "ABI rectangles build via bytes slice" {
+    let h = c_new(b"rectangles", 0.0)
+    assert h != 0u64
+    c_resize(h, 800.0, 600.0)
+    let _ = c_tick(h, 20.0)
+    let snap: [u8; 256] = [0u8; 256]
+    let _ = c_snapshot(h, mut snap)
+    let total = snap[0].to_u32() | (snap[1].to_u32() << 8u32) | (snap[2].to_u32() << 16u32) | (snap[3].to_u32() << 24u32)
+    assert total == 3u32
+    assert c_free(h) == 1u32
+}
+
+test "ABI select token, options and stop-go" {
+    let h = c_new(b"", 0.0)
+    assert h != 0u64
+    assert c_select_token(h, b"auto1") == 1u32
+    assert c_select_token(h, b"missing") == 0u32
+    c_set_option(h, 1u32, 1u32)
+    c_stop_go(h)
+    c_zoom(h, -0.1)
+    c_set_effect(h, EFFECT_SPLIT.to_u32())
+    let snap: [u8; 256] = [0u8; 256]
+    let _ = c_snapshot(h, mut snap)
+    let flags = snap[20].to_u32() | (snap[21].to_u32() << 8u32) | (snap[22].to_u32() << 16u32) | (snap[23].to_u32() << 24u32)
+    assert (flags & 2u32) != 0u32
+    assert (flags & 64u32) != 0u32
+    assert c_free(h) == 1u32
+}

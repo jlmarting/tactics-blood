@@ -1,0 +1,117 @@
+/// Vectors, line intersections and segment-circle collision.
+namespace tactics
+
+/// A drawn segment with an owner-prefixed id like the original `Vector`.
+pub struct Vector {
+    pub id: str
+    pub a: Pt
+    pub b: Pt
+    pub color: u32 = C_GREEN
+}
+
+pub fn Vector.new(id: str, x0: f64, y0: f64, x1: f64, y1: f64) -> Vector {
+    Vector { id: id.clone(), a: Pt { x: x0, y: y0 }, b: Pt { x: x1, y: y1 } }
+}
+
+pub fn Vector.in_range_x(v: Vector, p: Pt) -> bool {
+    (p.x <= v.a.x && p.x >= v.b.x) || (p.x >= v.a.x && p.x <= v.b.x)
+}
+
+pub fn Vector.in_range_y(v: Vector, p: Pt) -> bool {
+    (p.y <= v.a.y && p.y >= v.b.y) || (p.y >= v.a.y && p.y <= v.b.y)
+}
+
+pub fn Vector.in_range(v: Vector, p: Pt) -> bool {
+    v.in_range_x(p) && v.in_range_y(p)
+}
+
+/// True when both ids share the prefix before the first `_` (`id.split('_')[0]`).
+pub fn same_owner(a: str, b: str) -> bool {
+    let i: u64 = 0
+    let la = a.len()
+    let lb = b.len()
+    loop {
+        let ca = if i < la { a.byte(i) } else { 0u8 }
+        let cb = if i < lb { b.byte(i) } else { 0u8 }
+        let ea = i >= la || ca == '_'
+        let eb = i >= lb || cb == '_'
+        if ea || eb { return ea && eb }
+        if ca != cb { return false }
+        i += 1
+    }
+}
+
+/// Port of `Vector.intersection`: returns the rounded intersection point or none.
+pub fn Vector.intersection(v: Vector, other: Vector) -> Option<Pt> {
+    if same_owner(v.id, other.id) { return .None }
+    let m0 = (v.a.y - v.b.y) / (v.a.x - v.b.x)
+    let m1 = (other.b.y - other.a.y) / (other.b.x - other.a.x)
+    let b0 = v.a.y - (m0 * v.a.x)
+    let b1 = other.a.y - (m1 * other.a.x)
+    if (!std.f64.is_finite(m1) && !std.f64.is_finite(m0)) || (m0 == m1) {
+        return .None
+    }
+    let x: f64 = 0.0
+    let y: f64 = 0.0
+    if !std.f64.is_finite(m0) && std.f64.is_finite(m1) {
+        x = v.a.x
+        y = (m1 * x) + b1
+    } else if !std.f64.is_finite(m1) && std.f64.is_finite(m0) {
+        x = other.a.x
+        y = (m0 * x) + b0
+    } else {
+        x = (b1 - b0) / (m0 - m1)
+        y = (m0 * x) + b0
+    }
+    let p = Pt { x: round_coord(x), y: round_coord(y) }
+    if v.in_range(p) && other.in_range(p) { .Some(p) } else { .None }
+}
+
+/// Distance from a point to a segment, and whether it is within `radius`.
+pub fn segment_circle_hit(a: Pt, b: Pt, cx: f64, cy: f64, radius: f64) -> bool {
+    let abx = b.x - a.x
+    let aby = b.y - a.y
+    let acx = cx - a.x
+    let acy = cy - a.y
+    let dot = abx * abx + aby * aby
+    if dot == 0.0 { return false }
+    let proj = (acx * abx + acy * aby) / dot
+    let t = std.f64.max(0.0, std.f64.min(1.0, proj))
+    let closest_x = a.x + t * abx
+    let closest_y = a.y + t * aby
+    let dx = cx - closest_x
+    let dy = cy - closest_y
+    let dist = std.f64.sqrt(dx * dx + dy * dy)
+    dist <= radius
+}
+
+test "vector intersection horizontal and vertical" {
+    let h = Vector.new("a_0", 0.0, 0.0, 10.0, 0.0)
+    let v = Vector.new("b_0", 5.0, -5.0, 5.0, 5.0)
+    let p = h.intersection(v) ?? Pt { x: -999.0, y: -999.0 }
+    assert p.x == 5.0 && p.y == 0.0
+}
+
+test "vector intersection parallel or out of range returns none" {
+    let a = Vector.new("a_0", 0.0, 0.0, 10.0, 0.0)
+    let b = Vector.new("b_0", 0.0, 1.0, 10.0, 1.0)
+    assert a.intersection(b).is_none()
+    let c = Vector.new("c_0", 20.0, -5.0, 20.0, 5.0)
+    assert a.intersection(c).is_none()
+}
+
+test "same owner vectors do not intersect" {
+    let a = Vector.new("wire1_0", 0.0, 0.0, 10.0, 0.0)
+    let b = Vector.new("wire1_1", 5.0, -5.0, 5.0, 5.0)
+    assert a.intersection(b).is_none()
+}
+
+test "segment circle collision matches original cases" {
+    let a = Pt { x: 0.0, y: 0.0 }
+    let b = Pt { x: 10.0, y: 0.0 }
+    assert segment_circle_hit(a, b, 5.0, 0.0, 2.0)
+    assert segment_circle_hit(a, b, 5.0, 1.0, 1.1)
+    assert !segment_circle_hit(a, b, 5.0, 5.0, 2.0)
+    assert segment_circle_hit(a, b, 10.0, 0.0, 2.0)
+    assert !segment_circle_hit(a, a, 0.0, 0.0, 2.0)
+}

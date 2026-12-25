@@ -8,3 +8,4 @@
 *.obj
 /dist/
 /tactics-blood
+/tactics.wasm

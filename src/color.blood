@@ -1,0 +1,17 @@
+/// Colour constants (packed RGBA: r<<24 | g<<16 | b<<8 | a) matching the CSS colours of tactics.
+namespace tactics
+
+pub const C_BLACK: u32 = 0x000000ffu32
+pub const C_WHITE: u32 = 0xffffffffu32
+pub const C_RED: u32 = 0xff0000ffu32
+pub const C_GREEN: u32 = 0x008000ffu32
+pub const C_MAGENTA: u32 = 0xff00ffffu32
+pub const C_CYAN: u32 = 0x00ffffffu32
+pub const C_ORANGE: u32 = 0xffa500ffu32
+pub const C_GRID: u32 = 0x00ff4133u32
+pub const C_DEBUG_LABEL: u32 = 0x00ff4180u32
+pub const C_COLLIDER_INNER: u32 = 0xffff0f99u32
+
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
+    (r.to_u32() << 24u32) | (g.to_u32() << 16u32) | (b.to_u32() << 8u32) | a.to_u32()
+}

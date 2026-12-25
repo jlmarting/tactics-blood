@@ -1,0 +1,59 @@
+/// Math helpers matching the JavaScript numeric behaviour of the original tactics engine.
+namespace tactics
+
+/// `Math.round` from JavaScript: nearest integer, ties toward +infinity.
+pub fn js_round(x: f64) -> f64 {
+    std.f64.floor(x + 0.5)
+}
+
+/// Rounded integer as f64 (coordinates stay f64 like JS numbers).
+pub fn round_coord(x: f64) -> f64 {
+    js_round(x)
+}
+
+/// Rounded integer as i64.
+pub fn round_i64(x: f64) -> i64 {
+    js_round(x).to_i64()
+}
+
+/// Deterministic xorshift64* PRNG standing in for `Math.random` (state is the seed).
+pub fn next_random(state: u64) -> (u64, f64) {
+    let x = state
+    if x == 0u64 { x = 0x9e37_79b9_7f4a_7c15u64 }
+    x ^= x >> 12u64
+    x ^= x << 25u64
+    x ^= x >> 27u64
+    let next = x
+    let mixed = x.wrapping_mul(2_685_821_657_736_338_717u64)
+    let f = (mixed >> 11u64).to_f64() * (1.0 / 9007199254740992.0)
+    (next, f)
+}
+
+/// Formats a number close to how JavaScript template strings show coordinates.
+pub fn fmt_num(x: f64) -> str {
+    if std.f64.is_finite(x) && x == std.f64.trunc(x) && std.f64.abs(x) < 1.0e15 {
+        let b = std.bytes.Bytes.new()
+        b.push_i64(x.to_i64())
+        b.to_str() ?? "0"
+    } else {
+        "$x"
+    }
+}
+
+test "js_round matches JavaScript ties toward positive infinity" {
+    assert js_round(10.5) == 11.0
+    assert js_round(10.4) == 10.0
+    assert js_round(-0.5) == 0.0
+    assert js_round(-1.5) == -1.0
+    assert js_round(2.5) == 3.0
+}
+
+test "prng is deterministic and in unit interval" {
+    let (s1, a) = next_random(42u64)
+    let (_, b) = next_random(42u64)
+    assert s1 != 0u64
+    assert a == b
+    assert a >= 0.0 && a < 1.0
+    let (_, c) = next_random(s1)
+    assert c != a
+}

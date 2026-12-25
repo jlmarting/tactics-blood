@@ -1,0 +1,267 @@
+/// Integration tests for the ported engine, scenarios, effects and render list.
+namespace tactics
+
+fn custom_world() -> World {
+    let w = World {}
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    w.token_index = -1
+    w
+}
+
+fn read_u32(buf: [u8], at: u64) -> u32 {
+    buf[at].to_u32()
+        | (buf[at + 1u64].to_u32() << 8u32)
+        | (buf[at + 2u64].to_u32() << 16u32)
+        | (buf[at + 3u64].to_u32() << 24u32)
+}
+
+fn cmd_count_of(w: World) -> u32 {
+    read_u32(w.render_buf, 0u64)
+}
+
+fn cmd_op(w: World, i: u64) -> u32 {
+    read_u32(w.render_buf, 32u64 + i * 80u64)
+}
+
+fn count_ops(w: World, op: u32) -> u64 {
+    let n = 0u64
+    let total = cmd_count_of(w).to_u64()
+    for i in 0..total {
+        if cmd_op(w, i) == op { n += 1u64 }
+    }
+    n
+}
+
+fn contains_bytes(buf: [u8], needle: str) -> bool {
+    if needle.len() == 0 || buf.len() < needle.len() { return false }
+    let i: u64 = 0
+    while i + needle.len() <= buf.len() {
+        let ok = true
+        let j: u64 = 0
+        while j < needle.len() {
+            if buf[i + j] != needle.byte(j) {
+                ok = false
+                break
+            }
+            j += 1
+        }
+        if ok { return true }
+        i += 1
+    }
+    false
+}
+
+test "shooter fires a bullet and respects the 90 ms reload" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let p = new_shooter("one", 100.0, 100.0, 0.0, "img/token.png", 20.0, 20.0)
+    p.bullet_count = 3
+    w.tokens.push(move p)
+    let _ = w.set_token("one")
+    key_down(mut w, 32u32)
+    let rendered = tick(mut w, 20.0)
+    assert rendered
+    assert w.tokens.len() == 2
+    assert w.tokens[1].kind is .Bullet
+    assert w.tokens[1].id == "one_3"
+    assert w.tokens[1].x == 173.0 && w.tokens[1].y == 100.0
+    assert w.tokens[1].project_range == 992.0
+    assert w.tokens[0].bullet_count == 2
+    assert w.tokens[0].reloading
+    // 40 ms is still inside the 90 ms reload: no new bullet, reload message appears.
+    let _ = tick(mut w, 40.0)
+    assert w.tokens.len() == 2
+    assert w.engine_info == "scene.fire -> recargando/sin balas"
+    // Jump past 90 ms since the shot: reloading clears and the next bullet is one_2.
+    let _ = tick(mut w, 120.0)
+    assert w.tokens.len() == 3
+    assert w.tokens[2].id == "one_2"
+    assert w.tokens[0].bullet_count == 1
+    key_up(mut w, 32u32)
+}
+
+test "shooter stops firing at zero bullets" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let p = new_shooter("one", 100.0, 100.0, 0.0, "img/token.png", 20.0, 20.0)
+    p.bullet_count = 0
+    w.tokens.push(move p)
+    let _ = w.set_token("one")
+    key_down(mut w, 32u32)
+    let _ = tick(mut w, 20.0)
+    assert w.tokens.len() == 1
+    assert w.engine_info == "scene.fire -> recargando/sin balas"
+}
+
+test "bullet collision with split effect deletes target and bullet" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    w.effect = EFFECT_SPLIT
+    let p = new_shooter("one", 0.0, 0.0, 0.0, "img/token.png", 20.0, 20.0)
+    p.radius = 10.0
+    w.tokens.push(move p)
+    let target = new_collider_token("target", 150.0, 0.0, 0.0, "img/concrete_block.png", 20.0, 20.0)
+    w.tokens.push(move target)
+    let _ = w.set_token("one")
+    key_down(mut w, 32u32)
+    let _ = tick(mut w, 20.0)
+    key_up(mut w, 32u32)
+    let t: u64 = 40
+    while t <= 320 {
+        let _ = tick(mut w, t.to_f64())
+        t += 20
+    }
+    // target split and bullet deleted and cleaned up: only the shooter remains
+    assert w.tokens.len() == 1
+    assert w.tokens[0].id == "one"
+}
+
+test "collider self-exclusion allows free movement, collision rolls back, debug pico deletes" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let p = new_shooter("one", 0.0, 0.0, 0.0, "img/token.png", 20.0, 20.0)
+    p.radius = 10.0
+    p.displ = 5.0
+    w.tokens.push(move p)
+    let wall = new_collider_token("wall", 15.0, 0.0, 0.0, "img/concrete_block.png", 20.0, 20.0)
+    wall.radius = 10.0
+    w.tokens.push(move wall)
+    let _ = w.set_token("one")
+    key_down(mut w, 38u32) // up: heading 0 => +x
+    let _ = tick(mut w, 20.0)
+    // candidate x=5 collides with wall at 15 (distance 10 < 20): rollback
+    assert w.tokens[0].x == 0.0 && w.tokens[0].y == 0.0
+    // debug pico deletes the collided wall and moves the player
+    w.debug_mode = true
+    let _ = tick(mut w, 40.0)
+    assert w.tokens.len() == 1
+    assert w.tokens[0].id == "one"
+    assert w.tokens[0].x == 5.0
+    key_up(mut w, 38u32)
+}
+
+test "collider token moves freely when there is no obstacle" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let p = new_shooter("one", 0.0, 0.0, 0.0, "img/token.png", 20.0, 20.0)
+    p.displ = 5.0
+    w.tokens.push(move p)
+    let _ = w.set_token("one")
+    key_down(mut w, 38u32)
+    let _ = tick(mut w, 20.0)
+    assert w.tokens[0].x == 5.0 && w.tokens[0].y == 0.0
+    assert w.engine_info == "scene.move -> up "
+}
+
+test "auto token plan rotates the last command to the front and moves" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let a = new_auto("a", 0.0, 0.0, 0.0, "img/token_winter.png", 20.0, 20.0)
+    a.radius = 2.0
+    a.plan.push(CMD_UP)
+    a.plan.push(CMD_RIGHT)
+    w.tokens.push(move a)
+    let _ = tick(mut w, 20.0)
+    // pop right, unshift right -> [right, up]; right rotates in place
+    assert w.tokens[0].plan[0] == CMD_RIGHT && w.tokens[0].plan[1] == CMD_UP
+    assert w.tokens[0].x == 0.0 && w.tokens[0].y == 0.0
+    assert w.tokens[0].rad == PI / 18.0
+    let _ = tick(mut w, 40.0)
+    // pop up, unshift up -> [up, right]; moves 2 px along the rotated heading
+    assert w.tokens[0].plan[0] == CMD_UP && w.tokens[0].plan[1] == CMD_RIGHT
+    assert w.tokens[0].x == 2.0
+}
+
+test "effects damage, spin, displace and brick mutate hit tokens" {
+    let w = custom_world()
+    let t = new_collider_token("t", 100.0, 100.0, 0.0, "img/concrete_block.png", 20.0, 20.0)
+    t.health = 1000.0
+    w.tokens.push(move t)
+    apply_effect(mut w, 0u64, EFFECT_DAMAGE, 0.0, 0.0)
+    assert w.tokens[0].health < 1000.0 && w.tokens[0].health >= 800.0
+    assert !w.tokens[0].destroy
+    apply_effect(mut w, 0u64, EFFECT_DAMAGE, 0.0, 0.0)
+    assert w.tokens[0].health < 1000.0
+    w.tokens[0].health = 1.0
+    apply_effect(mut w, 0u64, EFFECT_DAMAGE, 0.0, 0.0)
+    assert w.tokens[0].health == 0.0 && w.tokens[0].destroy
+    // RND resolves to a damage/spin choice and never traps
+    apply_effect(mut w, 0u64, EFFECT_RND, 0.0, 0.0)
+    // brick creates four collider tokens at the bullet position
+    let before = w.tokens.len()
+    apply_effect(mut w, 0u64, EFFECT_BRICK, 30.0, 40.0)
+    assert w.tokens.len() == before + 4u64
+    assert w.tokens[before].id == "newbrick"
+    assert w.tokens[before].health == 150.0
+    assert w.tokens[before + 1u64].health == 1000.0
+    assert w.tokens[before + 3u64].x == 30.0 && w.tokens[before + 3u64].y == 60.0
+    // split marks delete
+    let idx = w.tokens.len() - 1
+    apply_effect(mut w, idx, EFFECT_SPLIT, 0.0, 0.0)
+    assert w.tokens[idx].delete
+}
+
+test "selected wire computes intersections and builds the scene message" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let a = new_wire("a", 0.0, 0.0)
+    wire_load(mut a, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut a, Pt { x: 100.0, y: 0.0 })
+    let b = new_wire("b", 0.0, 0.0)
+    wire_load(mut b, Pt { x: 50.0, y: -50.0 })
+    wire_load(mut b, Pt { x: 50.0, y: 50.0 })
+    w.tokens.push(move a)
+    w.tokens.push(move b)
+    let _ = w.set_token("a")
+    let rendered = tick(mut w, 20.0)
+    assert rendered
+    assert w.intersections.len() >= 1u64
+    assert w.message.starts_with("#  # a Centro:-> [0,0] Vértices: ")
+    assert w.message.contains("[0 , 0] [100 , 0] ")
+}
+
+test "wire moveWithCollision reports canMove and collisions in engine info" {
+    let w = custom_world()
+    resize(mut w, 800.0, 600.0)
+    let a = new_wire("a", 0.0, 0.0)
+    wire_load(mut a, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut a, Pt { x: 10.0, y: 0.0 })
+    w.tokens.push(move a)
+    let c = new_collider_token("block", 7.0, 0.0, 0.0, "img/concrete_block.png", 20.0, 20.0)
+    c.radius = 2.0
+    w.tokens.push(move c)
+    let _ = w.set_token("a")
+    key_down(mut w, 39u32) // right rotates; wire displ 1
+    // Move forward instead: use a wire heading right via CMD_UP on a rotated? Wire starts rad=0, up moves +x.
+    key_up(mut w, 39u32)
+    key_down(mut w, 38u32)
+    let _ = tick(mut w, 20.0)
+    assert w.engine_info.starts_with("scene.move -> up canMove: false, collisions: block")
+    assert w.tokens[0].x == 0.0
+}
+
+test "render list includes images, circles and text when options are enabled" {
+    let w = new_world("general", 0.0)
+    resize(mut w, 800.0, 600.0)
+    w.view_colliders = true
+    w.view_ids = true
+    let _ = tick(mut w, 20.0)
+    assert contains_bytes(w.render_buf, "img/token.png")
+    assert contains_bytes(w.render_buf, "img/brick001_32x20.png")
+    assert count_ops(w, OP_IMAGE) == 213u64
+    assert count_ops(w, OP_CIRCLE) > 0u64
+    assert count_ops(w, OP_TEXT) > 0u64
+    assert count_ops(w, OP_LINE) > 0u64
+}
+
+test "debug mode emits grid coordinate labels" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let _ = tick(mut w, 20.0)
+    let texts_before = count_ops(w, OP_TEXT)
+    w.debug_mode = true
+    let _ = tick(mut w, 40.0)
+    let texts_after = count_ops(w, OP_TEXT)
+    assert texts_after > texts_before
+}

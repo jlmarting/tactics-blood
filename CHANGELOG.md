@@ -9,4 +9,26 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Added
 
-- Esqueleto inicial del repositorio: README, CHANGELOG, AGENTS.md y normas de fin de línea.
+- Núcleo Blood completo del motor táctico: puntos, cursor, vectores, intersecciones,
+  colisiones con sub-colisionador y rollback, wires, rectángulos, shooter con recarga de
+  90 ms, autos con plan, proyectiles, efectos (`RND`, `damage`, `spin`, `displace`, `split`,
+  `brick`), escenarios `general` (213 tokens) y `rectangles`, editor (`n`/`d`/`s` y clic),
+  controles de teclado y opciones de UI.
+- Bucle `tick(now_ms)` con lógica a 16 ms, recarga temporizada, render limitado por FPS,
+  auto-FPS y telemetría (`fps`, `realFPS`, `averageInterval`, `engineInfo`, `message`).
+- ABI WASM `tactics_*` sobre handle opaco `std.hot` para crear/liberar mundo, tick, resize,
+  entrada de teclado/ratón, opciones, zoom, stop/go, selección de token, efecto, display list
+  binaria (`tactics_render`) y snapshot para el DOM (`tactics_snapshot`).
+- Host web `web/tactics.js` con Canvas 2D, carga diferida de imágenes, paneles plegables,
+  indicadores, selectores de token/efecto, zoom y reenvío de eventos; conserva `index.html`,
+  `css/main.css` e `img/` del original.
+- Documentación (`README.md`, `docs/arquitectura.md`) y 50 tests nativos Blood más smoke
+  WASM en Node (`tests/wasm_smoke.mjs`) y verificación en navegador con Firefox headless.
+
+### Fixed (respecto al original)
+
+- Excluido el propio colisionador de `getCollisions` para permitir movimiento y disparos.
+- `RND` despachado por nombre (antes perdía `this`).
+- Cuarto vértice del wire de `Rectangle` corregido para cerrar el rectángulo.
+- `Stop/Go` ahora pausa la lógica; `Ver IDs / Salud` aplica a los tokens; zoom limitado a
+  `[0.1, 10]`.

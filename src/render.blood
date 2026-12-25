@@ -1,0 +1,363 @@
+/// Display-list renderer and UI snapshot serialization.
+namespace tactics
+
+pub const OP_LINE: u32 = 1u32
+pub const OP_RECT: u32 = 2u32
+pub const OP_CIRCLE: u32 = 3u32
+pub const OP_TEXT: u32 = 4u32
+pub const OP_IMAGE: u32 = 5u32
+
+pub const CIRCLE_FILL: u32 = 1u32
+pub const CIRCLE_STROKE: u32 = 2u32
+
+pub const CMD_RECORD_BYTES: u64 = 80u64
+pub const RENDER_HEADER_BYTES: u64 = 32u64
+pub const SNAP_HEADER_BYTES: u64 = 80u64
+
+priv fn emit_cmd(mut recs: std.bytes.Bytes, op: u32, color: u32, color2: u32, flags: u32,
+                x: f64, y: f64, a: f64, b: f64, rad: f64, lw: f64,
+                text_off: u32, text_len: u32, aux: f64) {
+    recs.push_u32_le(op)
+    recs.push_u32_le(color)
+    recs.push_u32_le(color2)
+    recs.push_u32_le(flags)
+    recs.push_u64_le(std.f64.to_bits(x))
+    recs.push_u64_le(std.f64.to_bits(y))
+    recs.push_u64_le(std.f64.to_bits(a))
+    recs.push_u64_le(std.f64.to_bits(b))
+    recs.push_u64_le(std.f64.to_bits(rad))
+    recs.push_u64_le(std.f64.to_bits(lw))
+    recs.push_u32_le(text_off)
+    recs.push_u32_le(text_len)
+    recs.push_u64_le(std.f64.to_bits(aux))
+}
+
+priv fn emit_line(mut recs: std.bytes.Bytes, x: f64, y: f64, x2: f64, y2: f64, color: u32, lw: f64) {
+    emit_cmd(mut recs, OP_LINE, color, 0u32, 0u32, x, y, x2, y2, 0.0, lw, 0u32, 0u32, 0.0)
+}
+
+priv fn emit_rect(mut recs: std.bytes.Bytes, x: f64, y: f64, w: f64, h: f64, color: u32) {
+    emit_cmd(mut recs, OP_RECT, color, 0u32, 0u32, x, y, w, h, 0.0, 0.0, 0u32, 0u32, 0.0)
+}
+
+priv fn emit_circle(mut recs: std.bytes.Bytes, x: f64, y: f64, radius: f64, border: u32, inner: u32, flags: u32, lw: f64) {
+    emit_cmd(mut recs, OP_CIRCLE, border, inner, flags, x, y, radius, 0.0, 0.0, lw, 0u32, 0u32, 0.0)
+}
+
+priv fn emit_image(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, x: f64, y: f64, rad: f64, w: f64, h: f64, src: str) {
+    let off = strs.len()
+    strs.push_str(src)
+    emit_cmd(mut recs, OP_IMAGE, 0u32, 0u32, 0u32, x, y, w, h, rad, 0.0, off.to_u32(), src.len().to_u32(), 0.0)
+}
+
+priv fn emit_text(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, x: f64, y: f64, size: f64, font: f64, color: u32, text: str) {
+    let off = strs.len()
+    strs.push_str(text)
+    emit_cmd(mut recs, OP_TEXT, color, 0u32, 0u32, x, y, size, font, 0.0, 0.0, off.to_u32(), text.len().to_u32(), 0.0)
+}
+
+priv fn emit_point_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: Token,
+                       cam_x: f64, cam_y: f64, color: u32, color_defined: bool,
+                       view_name: bool, debug_mode: bool) {
+    let fcolor = if color_defined { color } else { C_WHITE }
+    let pos = if t.position_relative {
+        t.get_rel_pos(cam_x, cam_y, true)
+    } else {
+        Pt { x: t.x, y: t.y }
+    }
+    if t.position_relative {
+        emit_rect(mut recs, pos.x, pos.y, 4.0, 4.0, fcolor)
+        if view_name || debug_mode {
+            let label = "*(${fmt_num(round_coord(t.x))},${fmt_num(round_coord(t.y))})"
+            emit_text(mut recs, mut strs, pos.x, pos.y, 10.0, 0.0, fcolor, label)
+        }
+    } else {
+        emit_rect(mut recs, t.x, t.y, 2.0, 2.0, fcolor)
+        if debug_mode {
+            let label = "**(${fmt_num(t.x)},${fmt_num(t.y)})"
+            emit_text(mut recs, mut strs, round_coord(t.x), round_coord(t.y), 10.0, 0.0, fcolor, label)
+        }
+    }
+}
+
+priv fn emit_image_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: Token,
+                       cam_x: f64, cam_y: f64, view_name: bool, debug_mode: bool) {
+    let pos = if t.position_relative {
+        t.get_rel_pos(cam_x, cam_y, true)
+    } else {
+        Pt { x: t.x, y: t.y }
+    }
+    if t.src.len() > 0 {
+        emit_image(mut recs, mut strs, pos.x, pos.y, t.rad, t.w, t.h, t.src)
+    } else {
+        emit_point_draw(mut recs, mut strs, t, cam_x, cam_y, 0u32, false, view_name, debug_mode)
+    }
+    if view_name || debug_mode {
+        let coords = "(${fmt_num(round_coord(t.x))} ,${fmt_num(round_coord(t.y))})"
+        emit_text(mut recs, mut strs, pos.x - 90.0, pos.y, 14.0, 1.0, C_RED, coords)
+        emit_text(mut recs, mut strs, pos.x - 20.0, pos.y - 30.0, 24.0, 1.0, C_RED, t.id)
+        if t.has_health {
+            emit_rect(mut recs, pos.x - 30.0, pos.y - 70.0, 100.0, 10.0, C_RED)
+            let hw = (t.health * 120.0) / 1200.0
+            emit_rect(mut recs, pos.x - 30.0, pos.y - 70.0, hw, 10.0, C_GREEN)
+        }
+    }
+}
+
+priv fn emit_wire_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: Token,
+                      cam_x: f64, cam_y: f64, view_name: bool, debug_mode: bool) {
+    emit_point_draw(mut recs, mut strs, t, cam_x, cam_y, t.wire_color, true, view_name, debug_mode)
+    let vectors = wire_vectors(t)
+    for v in vectors {
+        let pa = v.a.get_rel_pt(cam_x, cam_y)
+        let pb = v.b.get_rel_pt(cam_x, cam_y)
+        emit_line(mut recs, pa.x, pa.y, pb.x, pb.y, v.color, 1.0)
+    }
+    if t.radial {
+        let radial = wire_radial_vectors(t)
+        for v in radial {
+            let pa = v.a.get_rel_pt(cam_x, cam_y)
+            let pb = v.b.get_rel_pt(cam_x, cam_y)
+            emit_line(mut recs, pa.x, pa.y, pb.x, pb.y, C_CYAN, 1.0)
+        }
+    }
+}
+
+priv fn Pt.get_rel_pt(p: Pt, cam_x: f64, cam_y: f64) -> Pt {
+    rel_pos(p.x, p.y, cam_x, cam_y, true)
+}
+
+priv fn emit_rectangle_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: Token,
+                           cam_x: f64, cam_y: f64, view_name: bool, debug_mode: bool) {
+    emit_point_draw(mut recs, mut strs, t, cam_x, cam_y, t.color, true, view_name, debug_mode)
+    // The Rectangle's wire token draws a white point plus the closed wire edges.
+    emit_point_draw(mut recs, mut strs, t, cam_x, cam_y, t.wire_color, true, false, debug_mode)
+    let vectors = wire_vectors(t)
+    for v in vectors {
+        let pa = v.a.get_rel_pt(cam_x, cam_y)
+        let pb = v.b.get_rel_pt(cam_x, cam_y)
+        emit_line(mut recs, pa.x, pa.y, pb.x, pb.y, v.color, 1.0)
+    }
+}
+
+priv fn emit_collider_draw(mut recs: std.bytes.Bytes, t: Token, cam_x: f64, cam_y: f64) {
+    let pos = t.get_rel_pos(cam_x, cam_y, true)
+    emit_circle(mut recs, pos.x, pos.y, t.radius, C_MAGENTA, C_COLLIDER_INNER, CIRCLE_STROKE, 5.0)
+    if !t.sub {
+        emit_circle(mut recs, pos.x, pos.y, t.radius, C_MAGENTA, C_COLLIDER_INNER, CIRCLE_FILL, 5.0)
+    } else {
+        let r = t.radius / 2.0
+        emit_circle(mut recs, pos.x, pos.y, r, C_MAGENTA, C_COLLIDER_INNER, CIRCLE_STROKE, 5.0)
+        emit_circle(mut recs, pos.x, pos.y, r, C_MAGENTA, C_COLLIDER_INNER, CIRCLE_FILL, 5.0)
+    }
+}
+
+priv fn emit_ttext_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: Token) {
+    let lines = ttext_lines(t.msg)
+    let ry = t.y
+    let i: u64 = 0
+    while i < lines.len() {
+        emit_text(mut recs, mut strs, t.x, ry + 15.0 * i.to_f64(), 10.0, 0.0, t.color, lines[i])
+        i += 1
+    }
+}
+
+priv fn emit_grid(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, w: World) {
+    if !w.grid_enabled { return }
+    let gran = w.grid_granularity
+    let scale = w.scale
+    if gran <= 0.0 || scale <= 0.0001 { return }
+    let cam_x = w.cam_x
+    let cam_y = w.cam_y
+    let min_x = -cam_x
+    let max_x = (w.w / scale) - cam_x
+    let min_y = -cam_y
+    let max_y = (w.h / scale) - cam_y
+    let start_x = std.f64.floor(min_x / gran) * gran
+    let end_x = std.f64.ceil(max_x / gran) * gran
+    let start_y = std.f64.floor(min_y / gran) * gran
+    let end_y = std.f64.ceil(max_y / gran) * gran
+    let x = start_x
+    let guard: u64 = 0
+    while x <= end_x && guard < 20000 {
+        emit_line(mut recs, x + cam_x, min_y + cam_y, x + cam_x, max_y + cam_y, C_GRID, 1.0)
+        x += gran
+        guard += 1
+    }
+    let y = start_y
+    guard = 0
+    while y <= end_y && guard < 20000 {
+        emit_line(mut recs, min_x + cam_x, y + cam_y, max_x + cam_x, y + cam_y, C_GRID, 1.0)
+        y += gran
+        guard += 1
+    }
+    if w.debug_mode {
+        let label_step = gran * 5.0
+        let start_lx = std.f64.floor(min_x / label_step) * label_step
+        let start_ly = std.f64.floor(min_y / label_step) * label_step
+        let lx = start_lx
+        guard = 0
+        while lx <= end_x && guard < 2000 {
+            let ly = start_ly
+            let g2: u64 = 0
+            while ly <= end_y && g2 < 2000 {
+                let label = "(${fmt_num(lx)},${fmt_num(ly)})"
+                emit_text(mut recs, mut strs, lx + cam_x + 2.0, ly + cam_y - 2.0, 10.0, 2.0, C_DEBUG_LABEL, label)
+                ly += label_step
+                g2 += 1
+            }
+            lx += label_step
+            guard += 1
+        }
+    }
+}
+
+/// Builds the binary display list (header + 80-byte records + strings) into `w.render_buf`.
+pub fn render_build(mut w: World) {
+    let recs = std.bytes.Bytes.new()
+    let strs = std.bytes.Bytes.new()
+    if w.viewport_enabled {
+        if w.selected_index() is .Some(idx) {
+            let p = w.tokens[idx].get_rel_pos(0.0, 0.0, false)
+            w.viewport_x = p.x
+            w.viewport_y = p.y
+        }
+    }
+    w.arr_len = w.tokens.len() + w.drawing.len() + w.intersections.len()
+
+    let cam_x = w.cam_x
+    let cam_y = w.cam_y
+    let dbg = w.debug_mode
+    let vids = w.view_ids
+    let vcols = w.view_colliders
+    let i: u64 = 0
+    while i < w.tokens.len() {
+        // WireToken.draw restores its backup when disabled.
+        if w.tokens[i].kind is .Wire && !w.tokens[i].config_enabled {
+            if w.tokens[i].bk_valid {
+                w.tokens[i].x = w.tokens[i].bk_x
+                w.tokens[i].y = w.tokens[i].bk_y
+                w.tokens[i].rad = w.tokens[i].bk_rad
+                w.tokens[i].points = w.tokens[i].bk_points.clone()
+            }
+            w.tokens[i].config_enabled = true
+        }
+        if !w.tokens[i].destroy {
+            let kind = w.tokens[i].kind
+            let vname = w.tokens[i].view_name || vids
+            if kind is .Point {
+                emit_point_draw(mut recs, mut strs, w.tokens[i], cam_x, cam_y, w.tokens[i].color, true, vname, dbg)
+            } else if kind is .TText {
+                emit_ttext_draw(mut recs, mut strs, w.tokens[i])
+            } else if kind is .Wire {
+                emit_wire_draw(mut recs, mut strs, w.tokens[i], cam_x, cam_y, vname, dbg)
+            } else if kind is .Rectangle {
+                emit_rectangle_draw(mut recs, mut strs, w.tokens[i], cam_x, cam_y, vname, dbg)
+            } else if kind is .Projectile | .Bullet {
+                emit_point_draw(mut recs, mut strs, w.tokens[i], cam_x, cam_y, w.tokens[i].color, true, vname, dbg)
+            } else {
+                emit_image_draw(mut recs, mut strs, w.tokens[i], cam_x, cam_y, vname, dbg)
+            }
+        }
+        if vcols && w.tokens[i].has_collider {
+            emit_collider_draw(mut recs, w.tokens[i], cam_x, cam_y)
+        }
+        i += 1
+    }
+    let j: u64 = 0
+    while j < w.drawing.len() {
+        emit_point_draw(mut recs, mut strs, w.drawing[j], cam_x, cam_y, w.drawing[j].color, true, vids || w.drawing[j].view_name, dbg)
+        j += 1
+    }
+    let k: u64 = 0
+    while k < w.intersections.len() {
+        emit_point_draw(mut recs, mut strs, w.intersections[k], cam_x, cam_y, w.intersections[k].color, true, vids || w.intersections[k].view_name, dbg)
+        k += 1
+    }
+    emit_grid(mut recs, mut strs, w)
+
+    let cmd_count = recs.len() / CMD_RECORD_BYTES
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(cmd_count.to_u32())
+    out.push_u32_le(strs.len().to_u32())
+    out.push_u64_le(std.f64.to_bits(w.scale))
+    out.push_u64_le(std.f64.to_bits(w.cam_x))
+    out.push_u64_le(std.f64.to_bits(w.cam_y))
+    out.push_bytes(recs.view_of())
+    out.push_bytes(strs.view_of())
+    w.render_buf = std.bytes.Bytes.into_vec(move out)
+}
+
+/// Builds the UI snapshot binary into `w.snap_buf`.
+pub fn snapshot_build(mut w: World) {
+    let selectable: u64 = 0
+    for t in w.tokens {
+        if t.selectable { selectable += 1 }
+    }
+    let flags: u32 = (if w.grid_enabled { 1u32 } else { 0u32 })
+        | (if w.view_colliders { 2u32 } else { 0u32 })
+        | (if w.auto_fps { 4u32 } else { 0u32 })
+        | (if w.viewport_enabled { 8u32 } else { 0u32 })
+        | (if w.view_ids { 16u32 } else { 0u32 })
+        | (if w.debug_mode { 32u32 } else { 0u32 })
+        | (if w.pause { 64u32 } else { 0u32 })
+    let eff_name = effect_name(w.effect)
+    let out = std.bytes.Bytes.new()
+    out.push_u32_le(w.tokens.len().to_u32())
+    out.push_u32_le(w.arr_len.to_u32())
+    out.push_u32_le(selectable.to_u32())
+    out.push_u32_le(if w.has_token_id { 1u32 } else { 0u32 })
+    out.push_u32_le(w.token_index.to_i32().to_u32())
+    out.push_u32_le(flags)
+    out.push_u32_le(w.engine_info.len().to_u32())
+    out.push_u32_le(w.message.len().to_u32())
+    out.push_u32_le(w.token_id.len().to_u32())
+    out.push_u32_le(eff_name.len().to_u32())
+    out.push_u64_le(std.f64.to_bits(w.fps))
+    out.push_u64_le(std.f64.to_bits(w.real_fps))
+    out.push_u64_le(std.f64.to_bits(w.avg_interval))
+    out.push_u64_le(std.f64.to_bits(w.scale))
+    out.push_u32_le(0u32)
+    out.push_u32_le(0u32)
+    out.push_str(w.engine_info)
+    out.push_str(w.message)
+    out.push_str(w.token_id)
+    out.push_str(eff_name)
+    for t in w.tokens {
+        if t.selectable {
+            out.push_u32_le(t.id.len().to_u32())
+            out.push_str(t.id)
+        }
+    }
+    w.snap_buf = std.bytes.Bytes.into_vec(move out)
+}
+
+test "render produces header, images, points and grid" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let _ = tick(mut w, 20.0)
+    assert w.render_buf.len() > 32
+    let cmd_count = (w.render_buf[0].to_u64()) | (w.render_buf[1].to_u64() << 8u64) | (w.render_buf[2].to_u64() << 16u64) | (w.render_buf[3].to_u64() << 24u64)
+    assert cmd_count > 10
+    // grid lines present (about 16 vertical + 12 horizontal)
+    assert cmd_count >= 20
+    // header scale = 1.0 bits
+    let scale_bytes = 8u64
+    let bits: u64 = 0
+    for i in 0..8 {
+        bits |= w.render_buf[scale_bytes + i].to_u64() << (i * 8u64)
+    }
+    assert std.f64.from_bits(bits) == 1.0
+}
+
+test "snapshot reports counts and selected token" {
+    let w = new_world("general", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let _ = tick(mut w, 20.0)
+    snapshot_build(mut w)
+    assert w.snap_buf.len() > 80
+    let total = w.snap_buf[0].to_u32() | (w.snap_buf[1].to_u32() << 8u32) | (w.snap_buf[2].to_u32() << 16u32) | (w.snap_buf[3].to_u32() << 24u32)
+    assert total == 213u32
+    let selectable = w.snap_buf[8].to_u32() | (w.snap_buf[9].to_u32() << 8u32) | (w.snap_buf[10].to_u32() << 16u32) | (w.snap_buf[11].to_u32() << 24u32)
+    assert selectable == 7u32
+}

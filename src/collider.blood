@@ -1,0 +1,91 @@
+/// Circular collider logic: radius check, optional half-size sub-collider, movement step.
+namespace tactics
+
+/// Collider state without identity; identity lives in the owning token.
+@derive(Copy)
+pub struct Collider {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub rad: f64 = 0.0
+    pub radius: f64 = 1.0
+    pub enabled: bool = true
+    pub sub: bool = false
+}
+
+pub struct ColliderRef {
+    pub id: str
+    pub c: Collider
+}
+
+pub fn Collider.new(x: f64, y: f64, rad: f64, radius: f64) -> Collider {
+    Collider { x, y, rad, radius, enabled: true, sub: false }
+}
+
+/// Port of `Collider.isCollisioning` (with a single half-radius sub-collider when `sub`).
+pub fn is_collisioning(a: Collider, b: Collider) -> bool {
+    if !a.enabled || !b.enabled { return false }
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    let distance = std.f64.sqrt(dx * dx + dy * dy)
+    if distance < (a.radius + b.radius) {
+        if a.sub && b.sub {
+            return distance < (a.radius / 2.0 + b.radius / 2.0)
+        }
+        return true
+    }
+    false
+}
+
+/// Moves the collider one cursor step (`Collider extends CursorPoint`).
+pub fn collider_move_step(c: Collider, cmd: u8, displ: f64) -> Collider {
+    let m = cursor_move(c.x, c.y, c.rad, PI / 18.0, displ, cmd)
+    Collider { x: m.x, y: m.y, rad: m.rad, radius: c.radius, enabled: c.enabled, sub: c.sub }
+}
+
+/// True when `c` collides with any blocker (the caller excludes the owner itself).
+pub fn collider_hits(c: Collider, blockers: [Collider]) -> bool {
+    for b in blockers {
+        if is_collisioning(c, b) { return true }
+    }
+    false
+}
+
+test "circle collision basic" {
+    let a = Collider.new(0.0, 0.0, 0.0, 10.0)
+    let b = Collider.new(15.0, 0.0, 0.0, 10.0)
+    assert is_collisioning(a, b)
+    let far = Collider.new(25.0, 0.0, 0.0, 10.0)
+    assert !is_collisioning(a, far)
+}
+
+test "disabled colliders never collide" {
+    let a = Collider.new(0.0, 0.0, 0.0, 10.0)
+    let b = Collider.new(5.0, 0.0, 0.0, 10.0)
+    b.enabled = false
+    assert !is_collisioning(a, b)
+}
+
+test "sub-colliders tighten the overlap" {
+    let a = Collider { x: 0.0, y: 0.0, rad: 0.0, radius: 10.0, enabled: true, sub: true }
+    let b = Collider { x: 12.0, y: 0.0, rad: 0.0, radius: 10.0, enabled: true, sub: true }
+    assert !is_collisioning(a, b)
+    let c = Collider { x: 0.0, y: 0.0, rad: 0.0, radius: 10.0, enabled: true, sub: false }
+    assert is_collisioning(a, c)
+}
+
+test "collider movement step rotates and advances" {
+    let c = Collider.new(0.0, 0.0, 0.0, 5.0)
+    let n = collider_move_step(c, CMD_UP, 5.0)
+    assert n.x == 5.0 && n.y == 0.0
+    let r = collider_move_step(c, CMD_RIGHT, 5.0)
+    assert r.x == 0.0 && r.y == 0.0
+    assert r.rad == PI / 18.0
+}
+
+test "blockers check" {
+    let c = Collider.new(0.0, 0.0, 0.0, 5.0)
+    let b1 = Collider.new(50.0, 0.0, 0.0, 5.0)
+    let b2 = Collider.new(4.0, 0.0, 0.0, 5.0)
+    let bs = [b1, b2]
+    assert collider_hits(c, bs)
+}

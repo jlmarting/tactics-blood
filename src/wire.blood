@@ -1,0 +1,261 @@
+/// WireToken polygon behaviour and Rectangle geometry helpers.
+namespace tactics
+
+pub fn wire_load(mut t: Token, p: Pt) {
+    t.points.push(p)
+}
+
+/// Port of `WireToken.setCenter`: centroid rounded from the average of vertices.
+pub fn wire_set_center(mut t: Token) {
+    let n = t.points.len()
+    if n == 0 { return }
+    let sx = 0.0
+    let sy = 0.0
+    for p in t.points {
+        sx += p.x
+        sy += p.y
+    }
+    t.x = round_coord(sx / n.to_f64())
+    t.y = round_coord(sy / n.to_f64())
+}
+
+/// Port of `WireToken.getVectors` (closed loops add the closing edge).
+pub fn wire_vectors(t: Token) -> Vec<Vector> {
+    let vectors: Vec<Vector> = []
+    let n = t.points.len()
+    if n == 0 { return vectors }
+    if n == 1 {
+        if t.closed {
+            let p = t.points[0]
+            let v = Vector.new("${t.id}_0", p.x, p.y, p.x, p.y)
+            v.color = t.wire_color
+            vectors.push(move v)
+        }
+        return vectors
+    }
+    let count = if t.closed { n } else { n - 1 }
+    let i: u64 = 0
+    while i < count {
+        let next = if i + 1 >= n { 0 } else { i + 1 }
+        let a = t.points[i]
+        let b = t.points[next]
+        let v = Vector.new("${t.id}_$i", a.x, a.y, b.x, b.y)
+        v.color = t.wire_color
+        vectors.push(move v)
+        i += 1
+    }
+    vectors
+}
+
+pub fn wire_radial_vectors(t: Token) -> Vec<Vector> {
+    let vectors: Vec<Vector> = []
+    let n = t.points.len()
+    let i: u64 = 0
+    while i < n {
+        let p = t.points[i]
+        let v = Vector.new("${t.id}_r_$i", t.x, t.y, p.x, p.y)
+        v.color = t.wire_color
+        vectors.push(move v)
+        i += 1
+    }
+    vectors
+}
+
+/// Applies the wire point rotation/translation math for a cursor move result.
+pub fn wire_apply_move(mut t: Token, res: MoveResult) {
+    let rad_delta = (t.last_rad - res.rad) * -1.0
+    let c = std.f64.cos(rad_delta)
+    let s = std.f64.sin(rad_delta)
+    let nx = res.x
+    let ny = res.y
+    t.x = nx
+    t.y = ny
+    t.rad = res.rad
+    let i: u64 = 0
+    while i < t.points.len() {
+        let px = t.points[i].x
+        let py = t.points[i].y
+        let rx = round_coord(px - t.x)
+        let ry = round_coord(py - t.y)
+        let tx = t.x + (c * rx) - (s * ry) + res.dx
+        let ty = t.y + (s * rx) + (c * ry) + res.dy
+        t.points[i].x = tx
+        t.points[i].y = ty
+        i += 1
+    }
+    t.last_rad = t.rad
+}
+
+/// Port of `WireToken.move`: backup for the disabled-draw restore, then move + rotate points.
+pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
+    if !t.config_enabled {
+        if t.bk_valid {
+            t.x = t.bk_x
+            t.y = t.bk_y
+            t.rad = t.bk_rad
+            t.points = t.bk_points.clone()
+        }
+        t.config_enabled = true
+        return MoveResult { x: t.x, y: t.y, dx: 0.0, dy: 0.0, rad: t.rad, displ: 0.0 }
+    }
+    t.bk_valid = true
+    t.bk_x = t.x
+    t.bk_y = t.y
+    t.bk_rad = t.rad
+    t.bk_points = t.points.clone()
+    let res = cursor_move(t.x, t.y, t.rad, t.grad, displ, cmd)
+    wire_apply_move(mut t, res)
+    res
+}
+
+pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
+    if !t.config_enabled || !c.enabled { return false }
+    let n = t.points.len()
+    if n == 0 { return false }
+    let i: u64 = 0
+    while i < n {
+        let next = i + 1
+        if next >= n {
+            if t.closed {
+                let a = t.points[i]
+                let b = t.points[0]
+                if segment_circle_hit(a, b, c.x, c.y, c.radius) { return true }
+            }
+        } else {
+            let a = t.points[i]
+            let b = t.points[next]
+            if segment_circle_hit(a, b, c.x, c.y, c.radius) { return true }
+        }
+        i += 1
+    }
+    false
+}
+
+pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
+    let result: Vec<Pt> = []
+    let va = wire_vectors(a)
+    let vb = wire_vectors(b)
+    for i in 0..va.len() {
+        for j in 0..vb.len() {
+            if va[i].intersection(vb[j]) is .Some(p) {
+                result.push(p)
+            }
+        }
+    }
+    result
+}
+
+/// Collision-checked wire movement with rollback; returns collisions by blocker id.
+pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [ColliderRef]) -> (bool, Vec<str>) {
+    let old_x = t.x
+    let old_y = t.y
+    let old_rad = t.rad
+    let old_last = t.last_rad
+    let old_points = t.points.clone()
+    let _ = wire_move(mut t, cmd, displ)
+    let collisions: Vec<str> = []
+    for b in blockers {
+        if wire_is_colliding_with(t, b.c) {
+            collisions.push(b.id.clone())
+        }
+    }
+    if collisions.len() > 0 {
+        t.x = old_x
+        t.y = old_y
+        t.rad = old_rad
+        t.last_rad = old_last
+        t.points = old_points
+        return (false, collisions)
+    }
+    (true, collisions)
+}
+
+/// Port of `Rectangle.move` (cursor move + wire point update).
+pub fn rectangle_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
+    t.bk_valid = true
+    t.bk_x = t.x
+    t.bk_y = t.y
+    t.bk_rad = t.rad
+    t.bk_points = t.points.clone()
+    let res = cursor_move(t.x, t.y, t.rad, t.grad, displ, cmd)
+    wire_apply_move(mut t, res)
+    res
+}
+
+pub fn rectangle_is_inside(t: Token, x: f64, y: f64) -> bool {
+    let rw = round_coord(t.w / 2.0)
+    let rh = round_coord(t.h / 2.0)
+    !((x < t.x - rw) || (x > t.x + rw) || (y < t.y - rh) || (y > t.y + rh))
+}
+
+pub fn rectangle_is_collisioning(a: Token, b: Token) -> bool {
+    wire_intersections(a, b).len() > 0
+}
+
+test "wire setCenter computes average" {
+    let w = new_wire("w", 0.0, 0.0)
+    wire_load(mut w, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut w, Pt { x: 10.0, y: 0.0 })
+    wire_load(mut w, Pt { x: 10.0, y: 10.0 })
+    wire_set_center(mut w)
+    assert w.x == 7.0 && w.y == 3.0
+}
+
+test "wire closed and open vector counts" {
+    let w = new_wire("w", 0.0, 0.0)
+    wire_load(mut w, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut w, Pt { x: 10.0, y: 0.0 })
+    let closed = wire_vectors(w)
+    assert closed.len() == 2
+    w.closed = false
+    let open = wire_vectors(w)
+    assert open.len() == 1
+}
+
+test "wire intersections and segment collision" {
+    let a = new_wire("a", 0.0, 0.0)
+    wire_load(mut a, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut a, Pt { x: 10.0, y: 0.0 })
+    let b = new_wire("b", 0.0, 0.0)
+    wire_load(mut b, Pt { x: 5.0, y: -5.0 })
+    wire_load(mut b, Pt { x: 5.0, y: 5.0 })
+    assert wire_intersections(a, b).len() >= 1
+    let c = Collider { x: 5.0, y: 0.0, rad: 0.0, radius: 2.0, enabled: true, sub: false }
+    assert wire_is_colliding_with(a, c)
+    a.config_enabled = false
+    assert !wire_is_colliding_with(a, c)
+}
+
+test "wire moveWithCollision rolls back" {
+    let w = new_wire("wire2", 0.0, 0.0)
+    wire_load(mut w, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut w, Pt { x: 10.0, y: 0.0 })
+    let c = ColliderRef { id: "collider1", c: Collider { x: 7.0, y: 0.0, rad: 0.0, radius: 2.0, enabled: true, sub: false } }
+    let blockers = [c]
+    let (can_move, collisions) = wire_move_with_collision(mut w, CMD_RIGHT, 5.0, blockers)
+    assert !can_move
+    assert collisions.len() == 1 && collisions[0] == "collider1"
+    assert w.x == 0.0 && w.y == 0.0
+}
+
+test "wire without blockers moves" {
+    let w = new_wire("wire1", 0.0, 0.0)
+    wire_load(mut w, Pt { x: 0.0, y: 0.0 })
+    wire_load(mut w, Pt { x: 10.0, y: 0.0 })
+    let empty: Vec<ColliderRef> = []
+    let (can_move, collisions) = wire_move_with_collision(mut w, CMD_UP, 5.0, empty)
+    assert can_move && collisions.len() == 0
+    assert w.x == 5.0
+}
+
+test "rectangle inside and collision" {
+    let r = new_rectangle("r", 0.0, 0.0, 10.0, 10.0)
+    assert rectangle_is_inside(r, 0.0, 0.0)
+    assert rectangle_is_inside(r, 4.0, 4.0)
+    assert !rectangle_is_inside(r, 6.0, 6.0)
+    assert !rectangle_is_inside(r, -6.0, 0.0)
+    let other = new_rectangle("o", 20.0, 20.0, 10.0, 10.0)
+    assert !rectangle_is_collisioning(r, other)
+    let overlap = new_rectangle("x", 2.0, 2.0, 10.0, 10.0)
+    assert rectangle_is_collisioning(r, overlap)
+}

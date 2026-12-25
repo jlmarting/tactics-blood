@@ -1,0 +1,372 @@
+/// Token model: one struct carries the fields of every tactics token kind.
+namespace tactics
+
+@derive(Copy, Eq)
+pub enum Kind { Point, Image, ColliderToken, Shooter, Auto, Wire, Rectangle, Projectile, Bullet, TText }
+
+pub const EFFECT_NONE: u8 = 0u8
+pub const EFFECT_RND: u8 = 1u8
+pub const EFFECT_DAMAGE: u8 = 2u8
+pub const EFFECT_SPIN: u8 = 3u8
+pub const EFFECT_DISPLACE: u8 = 4u8
+pub const EFFECT_SPLIT: u8 = 5u8
+pub const EFFECT_BRICK: u8 = 6u8
+
+pub fn parse_effect(s: str) -> u8 {
+    if s == "RND" { EFFECT_RND }
+    else if s == "damage" { EFFECT_DAMAGE }
+    else if s == "spin" { EFFECT_SPIN }
+    else if s == "displace" { EFFECT_DISPLACE }
+    else if s == "split" { EFFECT_SPLIT }
+    else if s == "brick" { EFFECT_BRICK }
+    else { EFFECT_NONE }
+}
+
+pub fn effect_name(e: u8) -> str {
+    match e {
+        EFFECT_RND => "RND"
+        EFFECT_DAMAGE => "damage"
+        EFFECT_SPIN => "spin"
+        EFFECT_DISPLACE => "displace"
+        EFFECT_SPLIT => "split"
+        EFFECT_BRICK => "brick"
+        _ => ""
+    }
+}
+
+pub struct Token {
+    pub id: str = ""
+    pub kind: Kind = .Point
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub rad: f64 = 0.0
+    pub w: f64 = 0.0
+    pub h: f64 = 0.0
+    pub displ: f64 = 1.0
+    pub incr_grad: f64 = 10.0
+    pub grad: f64 = 0.17453292519943295
+    pub src: str = ""
+    // dynamic config flags from the original config objects
+    pub view_name: bool = false
+    pub selectable: bool = false
+    pub position_relative: bool = true
+    pub color: u32 = 0x00000000u32
+    pub wire_color: u32 = C_WHITE
+    pub config_enabled: bool = true
+    pub closed: bool = true
+    pub radial: bool = false
+    pub message: str = ""
+    // image / health
+    pub has_health: bool = false
+    pub health: f64 = 0.0
+    // collider
+    pub has_collider: bool = false
+    pub radius: f64 = 1.0
+    pub sub: bool = false
+    pub collider_enabled: bool = true
+    // wire / rectangle geometry and backup
+    pub points: Vec<Pt> = []
+    pub last_rad: f64 = 0.0
+    pub bk_valid: bool = false
+    pub bk_x: f64 = 0.0
+    pub bk_y: f64 = 0.0
+    pub bk_rad: f64 = 0.0
+    pub bk_points: Vec<Pt> = []
+    // shooter
+    pub reloading: bool = false
+    pub shot_time_ms: f64 = 0.0
+    pub bullet_count: i64 = 0
+    // auto plan
+    pub plan: Vec<u8> = []
+    // projectile / bullet
+    pub project_range: f64 = 1000.0
+    pub original_range: f64 = 1000.0
+    pub start_time_ms: f64 = 0.0
+    pub effect: u8 = EFFECT_NONE
+    // flags
+    pub delete: bool = false
+    pub destroy: bool = false
+    pub start_time: f64 = 0.0
+    // text
+    pub msg: str = ""
+}
+
+pub fn Token.get_center(t: Token) -> Pt {
+    Pt.rounded(t.x, t.y)
+}
+
+pub fn Token.get_rel_pos(t: Token, off_x: f64, off_y: f64, has_offset: bool) -> Pt {
+    rel_pos(t.x, t.y, off_x, off_y, has_offset)
+}
+
+pub fn Token.place_at(mut t: Token, x: f64, y: f64) {
+    t.x = round_coord(x)
+    t.y = round_coord(y)
+}
+
+/// Applies a cursor movement command to the token itself (ImgToken/CursorPoint move).
+pub fn cursor_apply(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
+    let m = cursor_move(t.x, t.y, t.rad, t.grad, displ, cmd)
+    t.x = m.x
+    t.y = m.y
+    t.rad = m.rad
+    m
+}
+
+pub fn new_point(id: str, x: f64, y: f64) -> Token {
+    Token {
+        id: id.clone()
+        kind: .Point
+        x
+        y
+        rad: 0.0
+        displ: 1.0
+        incr_grad: 10.0
+        grad: PI / 18.0
+        view_name: false
+        selectable: false
+        position_relative: true
+        color: C_RED
+        wire_color: C_RED
+        config_enabled: true
+        closed: true
+        radial: false
+        message: ""
+    }
+}
+
+pub fn new_image(id: str, x: f64, y: f64, rad: f64, src: str, width: f64, height: f64) -> Token {
+    Token {
+        id: id.clone()
+        kind: .Image
+        x
+        y
+        rad
+        w: width
+        h: height
+        displ: 1.0
+        incr_grad: 10.0
+        grad: PI / 18.0
+        src: src.clone()
+        view_name: false
+        selectable: false
+        position_relative: true
+        color: 0u32
+        wire_color: C_WHITE
+        config_enabled: true
+        closed: true
+        radial: false
+        message: ""
+        start_time: 0.0
+    }
+}
+
+pub fn new_collider_token(id: str, x: f64, y: f64, rad: f64, src: str, w: f64, h: f64) -> Token {
+    let t = new_image(id, x, y, rad, src, w, h)
+    t.kind = .ColliderToken
+    t.has_collider = true
+    t.radius = w / 2.0
+    t.health = 1000.0
+    t.has_health = true
+    t.collider_enabled = true
+    t.sub = false
+    t
+}
+
+pub fn new_shooter(id: str, x: f64, y: f64, rad: f64, src: str, w: f64, h: f64) -> Token {
+    let t = new_collider_token(id, x, y, rad, src, w, h)
+    t.kind = .Shooter
+    t.reloading = false
+    t.bullet_count = 2000
+    t.shot_time_ms = 0.0
+    t.start_time_ms = 0.0
+    t
+}
+
+pub fn new_auto(id: str, x: f64, y: f64, rad: f64, src: str, w: f64, h: f64) -> Token {
+    let t = new_collider_token(id, x, y, rad, src, w, h)
+    t.kind = .Auto
+    t.plan = []
+    t
+}
+
+pub fn new_wire(id: str, x: f64, y: f64) -> Token {
+    Token {
+        id: id.clone()
+        kind: .Wire
+        x
+        y
+        rad: 0.0
+        displ: 1.0
+        incr_grad: 10.0
+        grad: PI / 18.0
+        view_name: false
+        selectable: true
+        position_relative: true
+        color: C_WHITE
+        wire_color: C_WHITE
+        config_enabled: true
+        closed: true
+        radial: false
+        message: ""
+        points: []
+        last_rad: 0.0
+        bk_valid: false
+        bk_x: 0.0
+        bk_y: 0.0
+        bk_rad: 0.0
+        bk_points: []
+    }
+}
+
+pub fn new_rectangle(id: str, x: f64, y: f64, w: f64, h: f64) -> Token {
+    let t = Token {
+        id: id.clone()
+        kind: .Rectangle
+        x
+        y
+        rad: 0.0
+        w
+        h
+        displ: 1.0
+        incr_grad: 10.0
+        grad: PI / 18.0
+        view_name: false
+        selectable: false
+        position_relative: true
+        color: C_RED
+        wire_color: C_WHITE
+        config_enabled: true
+        closed: true
+        radial: false
+        message: ""
+        last_rad: 0.0
+        points: []
+    }
+    // Fixed closed rectangle (original repeated the first corner instead of closing).
+    t.points.push(Pt { x: x + w / 2.0, y: y + h / 2.0 })
+    t.points.push(Pt { x: x + w / 2.0, y: y - h / 2.0 })
+    t.points.push(Pt { x: x - w / 2.0, y: y - h / 2.0 })
+    t.points.push(Pt { x: x - w / 2.0, y: y + h / 2.0 })
+    t
+}
+
+pub fn new_projectile(id: str, x: f64, y: f64, rad: f64, displ: f64) -> Token {
+    Token {
+        id: id.clone()
+        kind: .Projectile
+        x: round_coord(x)
+        y: round_coord(y)
+        rad
+        displ
+        w: 0.0
+        h: 0.0
+        incr_grad: 10.0
+        grad: PI / 18.0
+        view_name: false
+        selectable: false
+        position_relative: true
+        color: C_RED
+        wire_color: C_RED
+        config_enabled: true
+        closed: true
+        radial: false
+        message: ""
+        project_range: 1000.0
+        original_range: 1000.0
+        effect: EFFECT_NONE
+        delete: false
+        destroy: false
+        start_time_ms: 0.0
+    }
+}
+
+pub fn new_bullet(id: str, x: f64, y: f64, rad: f64, displ: f64) -> Token {
+    let t = new_projectile(id, x, y, rad, displ)
+    t.kind = .Bullet
+    t.has_collider = true
+    t.radius = 1.0
+    t.collider_enabled = true
+    t.sub = false
+    t.delete = false
+    t
+}
+
+pub fn new_ttext(id: str, x: f64, y: f64, msg: str) -> Token {
+    Token {
+        id: id.clone()
+        kind: .TText
+        x
+        y
+        rad: 0.0
+        w: 0.0
+        h: 0.0
+        displ: 1.0
+        incr_grad: 10.0
+        grad: PI / 18.0
+        view_name: false
+        selectable: false
+        position_relative: true
+        color: C_GREEN
+        wire_color: C_GREEN
+        config_enabled: true
+        closed: true
+        radial: false
+        message: ""
+        msg: msg.clone()
+    }
+}
+
+/// Splits a TText message on `;;` (the original line break marker).
+pub fn ttext_lines(msg: str) -> Vec<str> {
+    msg.split(";;")
+}
+
+/// Positions of each TText line, honoring the optional offset of `TText.draw`.
+pub fn ttext_layout(x: f64, y: f64, off_x: f64, off_y: f64, has_offset: bool, msg: str) -> Vec<Pt> {
+    let out: Vec<Pt> = []
+    let rx = if has_offset { x + off_x } else { x }
+    let ry = if has_offset { y + off_y } else { y }
+    let lines = ttext_lines(msg)
+    for i in 0..lines.len() {
+        out.push(Pt { x: rx, y: ry + 15.0 * i.to_f64() })
+    }
+    out
+}
+
+test "TText lines split on double semicolon" {
+    let lines = ttext_lines("Hello;;World")
+    assert lines.len() == 2
+    assert lines[0] == "Hello"
+    assert lines[1] == "World"
+}
+
+test "TText line layout matches the original draw offset and 15px step" {
+    let p = ttext_layout(100.0, 200.0, 0.0, 0.0, false, "Hello;;World")
+    assert p.len() == 2
+    assert p[0].x == 100.0 && p[0].y == 200.0
+    assert p[1].x == 100.0 && p[1].y == 215.0
+    let q = ttext_layout(100.0, 200.0, 10.0, 20.0, true, "Hello;;World")
+    assert q[0].x == 110.0 && q[0].y == 220.0
+    assert q[1].x == 110.0 && q[1].y == 235.0
+}
+
+test "point and cursor constructors" {
+    let p = new_point("p", 10.7, 20.3)
+    let c = p.get_center()
+    assert c.x == 11.0 && c.y == 20.0
+    let w = new_wire("w", 0.0, 0.0)
+    assert w.config_enabled && w.selectable && w.color == C_WHITE
+    let t = new_ttext("t", 100.0, 200.0, "Hello;;World")
+    assert t.kind is .TText
+    assert t.color == C_GREEN
+}
+
+test "rectangle wire points are a closed rectangle" {
+    let r = new_rectangle("r", 0.0, 0.0, 10.0, 10.0)
+    assert r.points.len() == 4
+    assert r.points[0].x == 5.0 && r.points[0].y == 5.0
+    assert r.points[1].x == 5.0 && r.points[1].y == -5.0
+    assert r.points[2].x == -5.0 && r.points[2].y == -5.0
+    assert r.points[3].x == -5.0 && r.points[3].y == 5.0
+}

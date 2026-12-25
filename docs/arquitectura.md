@@ -1,0 +1,114 @@
+# Arquitectura y contrato WASM
+
+## Visión general
+
+El estado del juego es un `World` (struct Blood en `src/world.blood`, sin `needs`) guardado
+en un handle opaco de `std.hot` (`try_box_new<World>`). El host JS no contiene lógica de
+juego: llama a `tactics_tick` en cada `requestAnimationFrame`, pinta la display list que
+devuelve `tactics_render` y rellena el DOM con `tactics_snapshot`.
+
+## ABI (`src/abi.blood`)
+
+Todas las exportaciones usan el prefijo `tactics_*` (`ffi: Ffi { symbols: ["tactics_*"] }`).
+Los slices `[u8]` cruzan como `(ptr, len)` y las cadenas son UTF-8 (se decodifican con
+pérdida; para ejemplos/escenarios desconocidos se cae a `general`).
+
+| Export | Firma JS (wasm) | Qué hace |
+|---|---|---|
+| `tactics_abi_version` | `() -> u32` | versión 1 |
+| `tactics_new` | `(buildPtr, buildLen, nowMs: f64) -> u64` | crea `World` y escenario (`""`/`general`/`rectangles`); devuelve handle o 0 |
+| `tactics_free` | `(handle: u64) -> u32` | libera el handle (1 ok, 0 inválido) |
+| `tactics_tick` | `(handle, nowMs: f64) -> i32` | lógica cada 16 ms, render cuando toca; 1 si repintar, -1 handle inválido |
+| `tactics_render` | `(handle, outPtr, outLen) -> i64` | copia la display list (devuelve bytes totales; copia `min(total, cap)`) |
+| `tactics_snapshot` | `(handle, outPtr, outLen) -> i64` | copia el snapshot UI con el mismo contrato |
+| `tactics_resize` | `(handle, width: f64, height: f64)` | actualiza el tamaño lógico (el host ajusta `canvas.width/height`) |
+| `tactics_key_down/key_up/key_press` | `(handle, keyCode: u32)` | teclado: movimiento/disparo y editor (`n`=110, `d`=100, `s`=115) |
+| `tactics_canvas_click` | `(handle, x: f64, y: f64)` | añade punto de trazado (coordenadas relativas al canvas) |
+| `tactics_set_option` | `(handle, option: u32, value: u32)` | 0 rejilla, 1 colisionadores, 2 autoFPS, 3 viewport, 4 colisión del seleccionado, 5 IDs/salud, 6 debug |
+| `tactics_stop_go` | `(handle)` | alterna `pause` (pausa lógica) |
+| `tactics_zoom` | `(handle, delta: f64)` | suma escala y limita a `[0.1, 10]` |
+| `tactics_select_token` | `(handle, ptr, len) -> u32` | selecciona token por id; 1 si existe |
+| `tactics_set_effect` | `(handle, effect: u32)` | 1 RND, 2 damage, 3 spin, 4 displace, 5 split, 6 brick |
+
+Runtime: `blood_alloc(n, align)` / `blood_free(ptr, n)` para buffers del host;
+`__wasm_call_ctors()` se invoca una vez si está presente. Un handle inválido devuelve
+`-1` en tick/render/snapshot y 0 en `free`/`select_token`, sin trapar.
+
+## Display list (`tactics_render`)
+
+Poco endian, todo con `u32`/`f64` (IEEE-754 little-endian):
+
+```
+cabecera 32 B:
+  u32 cmd_count
+  u32 strings_len
+  f64 scale
+  f64 cam_x
+  f64 cam_y
+cmd_count registros de 80 B:
+  u32 op            0 = línea, 2 = rect relleno, 3 = círculo, 4 = texto, 5 = imagen
+  u32 color         RGBA empaquetado (r<<24|g<<16|b<<8|a)
+  u32 color2        relleno del círculo (collider)
+  u32 flags         círculo: bit 0 fill, bit 1 stroke
+  f64 x, y, a, b, rad, line_width
+  u32 text_off, text_len   (offset/longitud en el blob de strings)
+  f64 aux
+blob de strings (strings_len B)
+```
+
+El host hace `setTransform` identidad, borra y rellena de negro, aplica `ctx.scale(scale)` y
+ejecuta las órdenes: líneas (`moveTo/lineTo/stroke`), rects (`fillRect`), círculos
+(`arc` + `stroke` y/o `fill` en ese orden), textos (`ctx.font = size + family`, `fillText`)
+e imágenes (`translate/rotate/drawImage(img, -w/2, -h/2)`). Las coordenadas ya incluyen la
+cámara (`x + cam_x`), igual que el original.
+
+## Snapshot (`tactics_snapshot`)
+
+```
+cabecera 80 B:
+  u32 total_tokens, render_count, selectable_count, selected_present
+  i32 selected_index
+  u32 flags (bit0 rejilla, bit1 colisionadores, bit2 autoFPS, bit3 viewport,
+            bit4 ids, bit5 debug, bit6 pausa)
+  u32 engine_len, message_len, selected_id_len, effect_len
+  f64 fps, real_fps, avg_interval, scale
+  u32 reserved0, reserved1
+cadenas: engineInfo, message, selectedId, effectName
+por cada token seleccionable: u32 id_len + id UTF-8
+```
+
+## Paridad y correcciones
+
+Se replican las constantes y fórmulas del original (`~/Proyectos/html/tactics`, rama
+`refactor-260425` en `81e563c`): `Math.round` vía `floor(x + 0.5)`, giro de 10° por paso,
+normalización de radianes, `getVectors` con cierre de lazo, `Vector.intersection` con
+slopes infinitos/NaN, colisión segmento-círculo, `moveWithCollision` con rollback, plan de
+`AutoToken` (pop del final + unshift al frente), recarga de 90 ms, alcance 1000, efecto
+`brick` (4 tokens `newbrick`), escenario `general` (213 tokens en el mismo orden), escenario
+`rectangles`, editor y telemetría de auto-FPS.
+
+Correcciones mínimas declaradas (defectos del original):
+
+1. **Auto-colisión** — `Collider.getCollisions` incluía el propio colisionador (bloqueaba
+   todo movimiento y mataba balas al salir). El port excluye el token que se mueve.
+2. **`RND`** — como propiedad de función llamada desde la bala perdía `this`; ahora se
+   despacha por nombre (`damage`, `spin` o `damage` uniforme).
+3. **`Rectangle`** — el cuarto vértice del wire repetía el primero; ahora cierra el
+   rectángulo (`x-w/2, y+h/2`).
+4. **Stop/Go** — `scene.pause` no lo consultaba el motor; ahora pausa resolver/automat.
+5. **Ver IDs / Salud** — `scene.config.viewIds` no llegaba a los tokens; ahora activa
+   etiquetas y barras de salud.
+6. **Zoom** — limitado a `[0.1, 10]` para evitar la singularidad de escala 0.
+7. **Determinismo** — PRNG xorshift64* en `World` en lugar de `Math.random`; tiempo
+   inyectado (`now_ms`) en lugar de `performance.now`/`setTimeout`.
+
+## Verificación
+
+```sh
+blood check src/ && blood lint src/ && blood test src/
+blood build tactics-blood --emit cdylib --target wasm32-unknown-unknown -o tactics.wasm
+node tests/wasm_smoke.mjs
+```
+
+Resultado esperado: `ok: check`, `0 lint findings`, 50/50 tests, `ok wasm smoke ...`
+(general=213 tokens, 243 comandos de render en el estado inicial, rectangles=3).
