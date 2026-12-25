@@ -7,7 +7,8 @@ mínimo que conserva el DOM, CSS, assets y el canvas del original.
 ## Estado
 
 Funcional (2026-12-25): paridad funcional completa con `tactics` (`refactor-260425` en
-`81e563c`). El núcleo (puntos, cursor, vectores, colisiones, wires, rectángulos, shooter,
+`81e563c`). **Demo publicada:** https://jlmarting.github.io/tactics-blood/ ·
+**Repo:** https://github.com/jlmarting/tactics-blood . El núcleo (puntos, cursor, vectores, colisiones, wires, rectángulos, shooter,
 autos, proyectiles, efectos, escenarios, editor, controles, cámara, rejilla, auto-FPS y
 telemetría) está en Blood, sin `needs` ni `unsafe`, y compila a `wasm32-unknown-unknown`.
 El host JS solo dibuja la display list que emite Blood, reenvía eventos del DOM y actualiza
