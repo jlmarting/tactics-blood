@@ -112,3 +112,10 @@ node tests/wasm_smoke.mjs
 
 Resultado esperado: `ok: check`, `0 lint findings`, 50/50 tests, `ok wasm smoke ...`
 (general=213 tokens, 243 comandos de render en el estado inicial, rectangles=3).
+
+## Publicación estática
+
+`tactics.wasm` está versionado en el repo (192 KB), junto con `.nojekyll`; todas las rutas
+son relativas (`css/`, `img/`, `web/tactics.js` y `../tactics.wasm` desde el módulo), por lo
+que el sitio funciona en GitHub Pages publicado desde `main` en la raíz. Si se reconstruye
+el wasm, hay que commitear el binario actualizado.

@@ -24,6 +24,8 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   `css/main.css` e `img/` del original.
 - Documentación (`README.md`, `docs/arquitectura.md`) y 50 tests nativos Blood más smoke
   WASM en Node (`tests/wasm_smoke.mjs`) y verificación en navegador con Firefox headless.
+- Preparado para GitHub Pages: `tactics.wasm` versionado en el repo (192 KB) y `.nojekyll`;
+  rutas relativas verificadas para publicar desde `main` en la raíz.
 
 ### Fixed (respecto al original)
 

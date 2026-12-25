@@ -15,7 +15,8 @@ indicadores.
 
 ## Uso
 
-Compilar el módulo (Blood `0.0.22` + `wasm-ld`):
+El módulo `tactics.wasm` (192 KB) ya está versionado en el repo. Para regenerarlo
+(Blood `0.0.22` + `wasm-ld`):
 
 ```sh
 blood load .
@@ -36,6 +37,13 @@ crear un polígono con los clics previos, `D` para borrar el trazado y `S` para 
 demo. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, viewport,
 detección de colisión del token seleccionado, IDs/salud, modo debug (pico), zoom, efecto de
 bala y selección de token.
+
+## Publicación en GitHub Pages
+
+Listo para Pages como sitio estático: publicar la rama `main` desde la raíz (`/`). El repo
+incluye `tactics.wasm`, `.nojekyll` y rutas relativas (funciona en
+`https://usuario.github.io/tactics-blood/`). No hay backend ni peticiones externas. Si se
+regenera `tactics.wasm`, hay que commitearlo para que Pages sirva la versión nueva.
 
 ## Arquitectura
 
