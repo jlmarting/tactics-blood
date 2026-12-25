@@ -42,6 +42,28 @@ editor. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, vie
 detección de colisión del token seleccionado, IDs/salud, modo debug (pico), zoom, efecto de
 bala y selección de token.
 
+## Editor de escenarios
+
+Desde el panel **Controles → «Editor de escenas»** (pensado para escritorio) se abre el editor:
+
+- **Escenas:** selector (`scenes/index.json`), `Nueva`, `Cargar`, `Importar JSON` (archivo
+  local), `Exportar JSON` (descarga) y `?scene=<id>` en la URL para abrir una escena del
+  manifiesto al arrancar.
+- **Tokens:** añadir `Colisionador`, `Shooter`, `Auto`, `Imagen`, `Wire`, `Rectángulo` y
+  `Texto`; lista de objetos; seleccionar, `Duplicar` y `Eliminar`; `Deshacer`/`Rehacer`.
+- **Propiedades:** panel dinámico por tipo (id, x/y/rad, displ, src, w/h, health, radius,
+  sub, collider_enabled, bullet_count, plan, points `x,y` por línea, closed, radial, color,
+  message, msg) y de escena (name, effect, selected, flags y grid_granularity).
+- **Canvas en edición:** clic selecciona el token bajo el puntero, arrastrar mueve el
+  seleccionado, arrastrar en vacío o con botón derecho panea, rueda hace zoom. `Probar`
+  cierra el editor y reanuda la lógica con la escena editada.
+- **Persistencia:** las escenas son JSON versionado (`schema_version: 1`) en `scenes/`
+  (`general.json`, `rectangles.json`, `ejemplo.json`); para añadir una escena nueva se
+  exporta, se guarda en `scenes/` y se registra en `scenes/index.json`. `Importar`/`Exportar`
+  trabajan con archivos locales; no se usa `localStorage`. El formato está documentado en
+  [`docs/arquitectura.md`](docs/arquitectura.md#editor-de-escenarios-y-formato-json) y
+  [`scenes/README.md`](scenes/README.md).
+
 ## Publicación en GitHub Pages
 
 Listo para Pages como sitio estático: publicar la rama `main` desde la raíz (`/`). El repo

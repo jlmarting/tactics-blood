@@ -27,8 +27,14 @@ pérdida; para ejemplos/escenarios desconocidos se cae a `general`).
 | `tactics_set_option` | `(handle, option: u32, value: u32)` | 0 rejilla, 1 colisionadores, 2 autoFPS, 3 viewport, 4 colisión del seleccionado, 5 IDs/salud, 6 debug |
 | `tactics_stop_go` | `(handle)` | alterna `pause` (pausa lógica) |
 | `tactics_zoom` | `(handle, delta: f64)` | suma escala y limita a `[0.1, 10]` |
-| `tactics_select_token` | `(handle, ptr, len) -> u32` | selecciona token por id; 1 si existe |
+| `tactics_select_token` | `(handle, ptr, len) -> u32` | selecciona token por id (cualquiera, no solo seleccionables); 1 si existe |
 | `tactics_set_effect` | `(handle, effect: u32)` | 1 RND, 2 damage, 3 spin, 4 displace, 5 split, 6 brick |
+| `tactics_scene_new` | `(sceneJsonPtr, sceneJsonLen, nowMs: f64) -> u64` | crea un `World` desde `SceneDoc` JSON (0 si inválido/versión incorrecta/id duplicado) |
+| `tactics_scene_json` | `(handle, outPtr, outLen) -> i64` | serializa el `World` actual a JSON de escena (mismo contrato de buffer) |
+| `tactics_set_edit_mode` | `(handle, on: u32)` | modo edición: sin lógica ni seguimiento de cámara, render activo |
+| `tactics_edit_move_selected` | `(handle, dx: f64, dy: f64) -> u32` | traslada token seleccionado (y sus puntos en wire/rectangle) |
+| `tactics_pan_camera` | `(handle, dx: f64, dy: f64)` | desplaza la cámara en coordenadas de mapa |
+| `tactics_center_camera` | `(handle)` | centra la cámara en el token seleccionado |
 
 Runtime: `blood_alloc(n, align)` / `blood_free(ptr, n)` para buffers del host;
 `__wasm_call_ctors()` se invoca una vez si está presente. Un handle inválido devuelve
@@ -65,14 +71,15 @@ cámara (`x + cam_x`), igual que el original.
 ## Snapshot (`tactics_snapshot`)
 
 ```
-cabecera 80 B:
+cabecera 96 B:
   u32 total_tokens, render_count, selectable_count, selected_present
   i32 selected_index
   u32 flags (bit0 rejilla, bit1 colisionadores, bit2 autoFPS, bit3 viewport,
-            bit4 ids, bit5 debug, bit6 pausa)
+            bit4 ids, bit5 debug, bit6 pausa, bit7 modo edición)
   u32 engine_len, message_len, selected_id_len, effect_len
   f64 fps, real_fps, avg_interval, scale
   u32 reserved0, reserved1
+  f64 cam_x, cam_y
 cadenas: engineInfo, message, selectedId, effectName
 por cada token seleccionable: u32 id_len + id UTF-8
 ```
@@ -110,8 +117,31 @@ blood build tactics-blood --emit cdylib --target wasm32-unknown-unknown -o tacti
 node tests/wasm_smoke.mjs
 ```
 
-Resultado esperado: `ok: check`, `0 lint findings`, 50/50 tests, `ok wasm smoke ...`
-(general=213 tokens, 243 comandos de render en el estado inicial, rectangles=3).
+Resultado esperado: `ok: check`, `0 lint findings`, 56/56 tests, `ok wasm smoke ...`
+(general=213 tokens, 243 comandos de render en el estado inicial, rectangles=3,
+scenes/editor ok).
+
+## Editor de escenarios y formato JSON
+
+`src/scene_doc.blood` define `SceneDoc`/`SceneConfigDoc`/`ScenePtDoc` y el enum `TokenDoc`
+con `@derive(std.Json)` y `@std.Json(tag: "kind", rename_all: "snake_case")`: variantes
+`image`, `collider`, `shooter`, `auto`, `wire`, `rectangle`, `text`. `scene_doc_from_world`
+serializa (omitiendo puntos/proyectiles/balas de runtime) y `scene_doc_to_world` valida
+(`schema_version: 1`, ids no vacíos y únicos) y reconstruye el `World`; los helpers
+`scene_json_from_world`/`scene_world_from_json` alimentan la ABI. Las escenas versionadas
+viven en `scenes/` (`index.json` + `general.json`, `rectangles.json`, `ejemplo.json`; ver
+`scenes/README.md`).
+
+El host (`web/tactics.js`) añade un panel de editor de escritorio (`#editor-panel`):
+selector de escenas, `Nueva`, `Cargar`, `Importar`, `Exportar`, `Deshacer`/`Rehacer`,
+añadir los 7 tipos, lista de objetos, propiedades dinámicas por tipo y de escena,
+duplicar/eliminar, y `Probar` (vuelve al juego). Cada cambio estructural/de propiedades se
+revalida creando un nuevo `World` con `tactics_scene_new` y liberando el handle anterior;
+el arrastre usa `tactics_edit_move_selected`, el paneo `tactics_pan_camera` y la rueda
+`tactics_zoom`. En el canvas, clic hace hit-test del token más cercano, arrastrar mueve, y
+arrastrar en vacío o botón derecho panea; una caja discontinua marca la selección. En modo
+edición el HUD táctil se oculta y la lógica no avanza. `?scene=<id>` carga una escena del
+manifiesto al arrancar.
 
 ## Controles táctiles (host)
 

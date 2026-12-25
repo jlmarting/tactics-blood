@@ -8,10 +8,87 @@ pub const C_GREEN: u32 = 0x008000ffu32
 pub const C_MAGENTA: u32 = 0xff00ffffu32
 pub const C_CYAN: u32 = 0x00ffffffu32
 pub const C_ORANGE: u32 = 0xffa500ffu32
+pub const C_YELLOW: u32 = 0xffff00ffu32
 pub const C_GRID: u32 = 0x00ff4133u32
 pub const C_DEBUG_LABEL: u32 = 0x00ff4180u32
 pub const C_COLLIDER_INNER: u32 = 0xffff0f99u32
 
 pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
     (r.to_u32() << 24u32) | (g.to_u32() << 16u32) | (b.to_u32() << 8u32) | a.to_u32()
+}
+
+priv fn hex_nibble(v: u8) -> str {
+    match v {
+        0u8 => "0", 1u8 => "1", 2u8 => "2", 3u8 => "3", 4u8 => "4", 5u8 => "5",
+        6u8 => "6", 7u8 => "7", 8u8 => "8", 9u8 => "9", 10u8 => "a", 11u8 => "b",
+        12u8 => "c", 13u8 => "d", 14u8 => "e", _ => "f"
+    }
+}
+
+priv fn hex_byte(mut b: std.bytes.Bytes, v: u8) {
+    b.push_str(hex_nibble(v >> 4u8))
+    b.push_str(hex_nibble(v & 0x0fu8))
+}
+
+/// `#rrggbb` (or `#rrggbbaa` when alpha is not opaque) for a packed colour.
+pub fn color_to_hex(c: u32) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("#")
+    hex_byte(mut b, ((c >> 24u32) & 255u32).to_u8())
+    hex_byte(mut b, ((c >> 16u32) & 255u32).to_u8())
+    hex_byte(mut b, ((c >> 8u32) & 255u32).to_u8())
+    let a = (c & 255u32).to_u8()
+    if a != 255u8 { hex_byte(mut b, a) }
+    b.to_str() ?? "#000000"
+}
+
+priv fn hex_digit(ch: u8) -> Option<u8> {
+    if ch >= '0' && ch <= '9' { .Some(ch - '0') }
+    else if ch >= 'a' && ch <= 'f' { .Some((ch - 'a') + 10u8) }
+    else if ch >= 'A' && ch <= 'F' { .Some((ch - 'A') + 10u8) }
+    else { .None }
+}
+
+priv fn parse_hex(s: str) -> Option<u32> {
+    if s.len() != 7 && s.len() != 9 { return .None }
+    if s.byte(0) != '#' { return .None }
+    let bytes: [u8; 4] = [0u8, 0u8, 0u8, 255u8]
+    let i = 0u64
+    while i < 4u64 {
+        let off = 1u64 + i * 2u64
+        if off + 1u64 >= s.len() { break }
+        let hi = hex_digit(s.byte(off)) ?? 255u8
+        let lo = hex_digit(s.byte(off + 1u64)) ?? 255u8
+        if hi == 255u8 || lo == 255u8 { return .None }
+        bytes[i] = (hi << 4u8) | lo
+        if s.len() == 7 && i == 2u64 { return .Some(rgba(bytes[0], bytes[1], bytes[2], 255u8)) }
+        i += 1u64
+    }
+    if s.len() == 9 { .Some(rgba(bytes[0], bytes[1], bytes[2], bytes[3])) } else { .None }
+}
+
+/// Parses `#rrggbb`, `#rrggbbaa` or common CSS colour names; unknown returns None.
+pub fn parse_color(s: str) -> Option<u32> {
+    let t = s.trim()
+    if t.len() > 0 && t.byte(0) == '#' { return parse_hex(t) }
+    if t == "white" || t == "blanco" { .Some(C_WHITE) }
+    else if t == "black" || t == "negro" { .Some(C_BLACK) }
+    else if t == "red" || t == "rojo" { .Some(C_RED) }
+    else if t == "green" || t == "verde" { .Some(C_GREEN) }
+    else if t == "lime" { .Some(0x00ff00ffu32) }
+    else if t == "cyan" { .Some(C_CYAN) }
+    else if t == "magenta" { .Some(C_MAGENTA) }
+    else if t == "orange" || t == "naranja" { .Some(C_ORANGE) }
+    else if t == "yellow" || t == "amarillo" { .Some(C_YELLOW) }
+    else { .None }
+}
+
+test "color hex roundtrip and names" {
+    assert color_to_hex(C_RED) == "#ff0000"
+    assert color_to_hex(C_GREEN) == "#008000"
+    assert (parse_color("white") ?? 0u32) == C_WHITE
+    assert (parse_color("orange") ?? 0u32) == C_ORANGE
+    assert (parse_color("#ff0000") ?? 0u32) == C_RED
+    assert (parse_color("#00ff4180") ?? 0u32) == C_DEBUG_LABEL
+    assert parse_color("nope").is_none()
 }

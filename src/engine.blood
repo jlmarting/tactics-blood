@@ -370,6 +370,24 @@ pub fn center(mut w: World) {
     }
 }
 
+pub fn pan_camera(mut w: World, dx: f64, dy: f64) {
+    w.cam_x += dx
+    w.cam_y += dy
+}
+
+pub fn center_camera(mut w: World) {
+    center(mut w)
+}
+
+pub fn edit_move_selected(mut w: World, dx: f64, dy: f64) -> u32 {
+    if w.selected_index() is .Some(idx) {
+        translate_token(mut w.tokens[idx], dx, dy)
+        1u32
+    } else {
+        0u32
+    }
+}
+
 /// Scene.drawScene: throttle render by fps, telemetry, auto-FPS; returns true if it rendered.
 pub fn tick(mut w: World, now_ms: f64) -> bool {
     w.now_ms = now_ms
@@ -383,7 +401,7 @@ pub fn tick(mut w: World, now_ms: f64) -> bool {
     } else {
         false
     }
-    if run_logic && !w.pause {
+    if run_logic && !w.pause && !w.edit_mode {
         resolver(mut w)
         automat(mut w)
     }
@@ -391,7 +409,7 @@ pub fn tick(mut w: World, now_ms: f64) -> bool {
     let rendered = false
     let elapsed = now_ms - w.last_time_ms
     if elapsed >= (1000.0 / w.fps) {
-        center(mut w)
+        if !w.edit_mode { center(mut w) }
         render_build(mut w)
         w.last_time_ms = now_ms
         rendered = true

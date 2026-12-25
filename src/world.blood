@@ -11,6 +11,7 @@ pub struct World {
     pub token_id: str = ""
     pub has_token_id: bool = false
     pub pause: bool = false
+    pub edit_mode: bool = false
     pub cam_x: f64 = 500.0
     pub cam_y: f64 = 500.0
     pub w: f64 = 0.0
@@ -92,9 +93,9 @@ priv fn add_plan(mut t: Token, items: [str]) {
     }
 }
 
-/// Builds the `World` for a fresh Game (scenario + initial selection) and returns it.
-pub fn new_world(build_example: str, now_ms: f64) -> World {
-    let w = World {
+/// Empty world with the default config and timing; no scenario tokens.
+pub fn blank_world(now_ms: f64) -> World {
+    World {
         tokens: []
         drawing: []
         intersections: []
@@ -104,6 +105,7 @@ pub fn new_world(build_example: str, now_ms: f64) -> World {
         token_id: ""
         has_token_id: false
         pause: false
+        edit_mode: false
         cam_x: 500.0
         cam_y: 500.0
         w: 0.0
@@ -122,7 +124,7 @@ pub fn new_world(build_example: str, now_ms: f64) -> World {
         auto_fps: true
         grid_granularity: 50.0
         effect: EFFECT_DAMAGE
-        build_example: build_example.clone()
+        build_example: ""
         mapkey: []
         arr_len: 0
         last_time_ms: now_ms
@@ -135,6 +137,12 @@ pub fn new_world(build_example: str, now_ms: f64) -> World {
         snap_buf: []
         next_point_seq: 1
     }
+}
+
+/// Builds the `World` for a fresh Game (scenario + initial selection) and returns it.
+pub fn new_world(build_example: str, now_ms: f64) -> World {
+    let w = blank_world(now_ms)
+    w.build_example = build_example.clone()
     build_scenario(mut w)
     let _ = w.set_token("one")
     w

@@ -1,0 +1,471 @@
+/// Versioned JSON scene format and World<->SceneDoc conversion.
+namespace tactics
+
+@derive(std.Json, Copy)
+pub struct ScenePtDoc {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+}
+
+@derive(std.Json, Copy)
+pub struct SceneConfigDoc {
+    pub view_grid: bool = true
+    pub view_colliders: bool = false
+    pub view_ids: bool = false
+    pub debug_mode: bool = false
+    pub auto_fps: bool = true
+    pub viewport_enabled: bool = true
+    pub grid_granularity: f64 = 50.0
+}
+
+@derive(std.Json)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum TokenDoc {
+    Image {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        rad: f64 = 0.0
+        displ: f64 = 1.0
+        src: str = ""
+        w: f64 = 0.0
+        h: f64 = 0.0
+        selectable: bool = false
+        view_name: bool = false
+    }
+    Collider {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        rad: f64 = 0.0
+        displ: f64 = 1.0
+        src: str = ""
+        w: f64 = 0.0
+        h: f64 = 0.0
+        health: f64 = 1000.0
+        radius: Option<f64> = .None
+        sub: bool = false
+        collider_enabled: bool = true
+        selectable: bool = false
+        view_name: bool = false
+    }
+    Shooter {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        rad: f64 = 0.0
+        displ: f64 = 1.0
+        src: str = ""
+        w: f64 = 0.0
+        h: f64 = 0.0
+        health: f64 = 1000.0
+        radius: Option<f64> = .None
+        sub: bool = false
+        collider_enabled: bool = true
+        selectable: bool = false
+        view_name: bool = false
+        bullet_count: i64 = 2000
+    }
+    Auto {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        rad: f64 = 0.0
+        displ: f64 = 1.0
+        src: str = ""
+        w: f64 = 0.0
+        h: f64 = 0.0
+        health: f64 = 1000.0
+        radius: Option<f64> = .None
+        sub: bool = false
+        collider_enabled: bool = true
+        selectable: bool = false
+        view_name: bool = false
+        plan: Vec<str> = []
+    }
+    Wire {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        rad: f64 = 0.0
+        displ: f64 = 1.0
+        points: Vec<ScenePtDoc> = []
+        closed: bool = true
+        radial: bool = false
+        color: Option<str> = .None
+        message: str = ""
+        selectable: bool = true
+        view_name: bool = false
+    }
+    Rectangle {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        rad: f64 = 0.0
+        displ: f64 = 1.0
+        w: f64 = 0.0
+        h: f64 = 0.0
+        selectable: bool = false
+        view_name: bool = false
+    }
+    Text {
+        id: str
+        x: f64 = 0.0
+        y: f64 = 0.0
+        msg: str = ""
+        color: Option<str> = .None
+        view_name: bool = false
+    }
+}
+
+@derive(std.Json)
+pub struct SceneDoc {
+    pub schema_version: u64 = 1
+    pub name: str = ""
+    pub effect: str = "damage"
+    pub selected: str = ""
+    pub config: Option<SceneConfigDoc> = .None
+    pub tokens: Vec<TokenDoc> = []
+}
+
+pub const SCENE_SCHEMA_VERSION: u64 = 1
+
+priv fn resolve_color(c: Option<str>, default: u32) -> u32 {
+    match c {
+        .Some(s) => parse_color(s) ?? default
+        .None => default
+    }
+}
+
+priv fn rotated_rect_points(x: f64, y: f64, w: f64, h: f64, rad: f64) -> Vec<Pt> {
+    let out: Vec<Pt> = []
+    let corners: [Pt; 4] = [
+        Pt { x: w / 2.0, y: h / 2.0 },
+        Pt { x: w / 2.0, y: -h / 2.0 },
+        Pt { x: -w / 2.0, y: -h / 2.0 },
+        Pt { x: -w / 2.0, y: h / 2.0 },
+    ]
+    let c = std.f64.cos(rad)
+    let s = std.f64.sin(rad)
+    for p in corners {
+        out.push(Pt {
+            x: x + c * p.x - s * p.y
+            y: y + s * p.x + c * p.y
+        })
+    }
+    out
+}
+
+/// Builds a new `World` from a scene document; rejects unsupported versions/duplicate ids.
+pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
+    if doc.schema_version != SCENE_SCHEMA_VERSION { return .None }
+    let world = blank_world(now_ms)
+    world.build_example = doc.name.clone()
+    if doc.effect.len() > 0 {
+        let e = parse_effect(doc.effect)
+        if e != EFFECT_NONE { world.effect = e }
+    }
+    let cfg = doc.config ?? SceneConfigDoc {}
+    world.grid_enabled = cfg.view_grid
+    world.view_colliders = cfg.view_colliders
+    world.view_ids = cfg.view_ids
+    world.debug_mode = cfg.debug_mode
+    world.auto_fps = cfg.auto_fps
+    world.viewport_enabled = cfg.viewport_enabled
+    world.grid_granularity = std.f64.max(1.0, cfg.grid_granularity)
+
+    for td in move doc.tokens {
+        match move td {
+            TokenDoc.Image { id, x, y, rad, displ, src, w, h, selectable, view_name } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_image(id, x, y, rad, src, w, h)
+                t.displ = displ
+                t.selectable = selectable
+                t.view_name = view_name
+                world.tokens.push(move t)
+            }
+            TokenDoc.Collider { id, x, y, rad, displ, src, w, h, health, radius, sub, collider_enabled, selectable, view_name } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_collider_token(id, x, y, rad, src, w, h)
+                t.displ = displ
+                t.health = health
+                if radius is .Some(r) { t.radius = r }
+                t.sub = sub
+                t.collider_enabled = collider_enabled
+                t.selectable = selectable
+                t.view_name = view_name
+                world.tokens.push(move t)
+            }
+            TokenDoc.Shooter { id, x, y, rad, displ, src, w, h, health, radius, sub, collider_enabled, selectable, view_name, bullet_count } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_shooter(id, x, y, rad, src, w, h)
+                t.displ = displ
+                t.health = health
+                if radius is .Some(r) { t.radius = r }
+                t.sub = sub
+                t.collider_enabled = collider_enabled
+                t.selectable = selectable
+                t.view_name = view_name
+                t.bullet_count = bullet_count
+                world.tokens.push(move t)
+            }
+            TokenDoc.Auto { id, x, y, rad, displ, src, w, h, health, radius, sub, collider_enabled, selectable, view_name, plan } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_auto(id, x, y, rad, src, w, h)
+                t.displ = displ
+                t.health = health
+                if radius is .Some(r) { t.radius = r }
+                t.sub = sub
+                t.collider_enabled = collider_enabled
+                t.selectable = selectable
+                t.view_name = view_name
+                for cmd in plan { t.plan.push(parse_cmd(cmd)) }
+                world.tokens.push(move t)
+            }
+            TokenDoc.Wire { id, x, y, rad, displ, points, closed, radial, color, message, selectable, view_name } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_wire(id, x, y)
+                t.rad = rad
+                t.last_rad = rad
+                t.displ = displ
+                t.closed = closed
+                t.radial = radial
+                t.wire_color = resolve_color(color, C_WHITE)
+                t.color = t.wire_color
+                t.message = message
+                t.selectable = selectable
+                t.view_name = view_name
+                for p in points { t.points.push(Pt { x: p.x, y: p.y }) }
+                world.tokens.push(move t)
+            }
+            TokenDoc.Rectangle { id, x, y, rad, displ, w, h, selectable, view_name } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_rectangle(id, x, y, w, h)
+                t.displ = displ
+                t.rad = rad
+                t.last_rad = rad
+                if rad != 0.0 { t.points = rotated_rect_points(x, y, w, h, rad) }
+                t.selectable = selectable
+                t.view_name = view_name
+                world.tokens.push(move t)
+            }
+            TokenDoc.Text { id, x, y, msg, color, view_name } => {
+                if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
+                let t = new_ttext(id, x, y, msg)
+                t.color = resolve_color(color, C_GREEN)
+                t.wire_color = t.color
+                t.view_name = view_name
+                world.tokens.push(move t)
+            }
+        }
+    }
+    if doc.selected.len() > 0 { let _ = world.set_token(doc.selected) }
+    if !world.has_token_id && world.tokens.len() > 0 {
+        let first = world.tokens[0]
+        let fid = first.id.clone()
+        let _ = world.set_token(fid)
+    }
+    if world.tokens.len() == 0 { world.token_index = -1 }
+    .Some(world)
+}
+
+pub fn scene_doc_from_world(w: World) -> SceneDoc {
+    let docs: Vec<TokenDoc> = []
+    for t in w.tokens {
+        if t.kind is .Image {
+            docs.push(TokenDoc.Image {
+                id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
+                src: t.src.clone(), w: t.w, h: t.h, selectable: t.selectable, view_name: t.view_name
+            })
+        } else if t.kind is .ColliderToken {
+            docs.push(TokenDoc.Collider {
+                id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
+                src: t.src.clone(), w: t.w, h: t.h, health: t.health, radius: .Some(t.radius),
+                sub: t.sub, collider_enabled: t.collider_enabled,
+                selectable: t.selectable, view_name: t.view_name
+            })
+        } else if t.kind is .Shooter {
+            docs.push(TokenDoc.Shooter {
+                id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
+                src: t.src.clone(), w: t.w, h: t.h, health: t.health, radius: .Some(t.radius),
+                sub: t.sub, collider_enabled: t.collider_enabled,
+                selectable: t.selectable, view_name: t.view_name, bullet_count: t.bullet_count
+            })
+        } else if t.kind is .Auto {
+            let plan: Vec<str> = []
+            for cmd in t.plan { plan.push(cmd_name(cmd).clone()) }
+            docs.push(TokenDoc.Auto {
+                id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
+                src: t.src.clone(), w: t.w, h: t.h, health: t.health, radius: .Some(t.radius),
+                sub: t.sub, collider_enabled: t.collider_enabled,
+                selectable: t.selectable, view_name: t.view_name, plan
+            })
+        } else if t.kind is .Wire {
+            let pts: Vec<ScenePtDoc> = []
+            for p in t.points { pts.push(ScenePtDoc { x: p.x, y: p.y }) }
+            docs.push(TokenDoc.Wire {
+                id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
+                points: pts, closed: t.closed, radial: t.radial,
+                color: .Some(color_to_hex(t.wire_color)), message: t.message.clone(),
+                selectable: t.selectable, view_name: t.view_name
+            })
+        } else if t.kind is .Rectangle {
+            docs.push(TokenDoc.Rectangle {
+                id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
+                w: t.w, h: t.h, selectable: t.selectable, view_name: t.view_name
+            })
+        } else if t.kind is .TText {
+            docs.push(TokenDoc.Text {
+                id: t.id.clone(), x: t.x, y: t.y, msg: t.msg.clone(),
+                color: .Some(color_to_hex(t.color)), view_name: t.view_name
+            })
+        }
+    }
+    let selected = if w.has_token_id { w.token_id.clone() } else { "" }
+    SceneDoc {
+        schema_version: SCENE_SCHEMA_VERSION
+        name: w.build_example.clone()
+        effect: effect_name(w.effect).clone()
+        selected
+        config: .Some(SceneConfigDoc {
+            view_grid: w.grid_enabled
+            view_colliders: w.view_colliders
+            view_ids: w.view_ids
+            debug_mode: w.debug_mode
+            auto_fps: w.auto_fps
+            viewport_enabled: w.viewport_enabled
+            grid_granularity: w.grid_granularity
+        })
+        tokens: docs
+    }
+}
+
+pub fn scene_json_from_world(w: World) -> str {
+    std.json.encode<SceneDoc>(scene_doc_from_world(w))
+}
+
+pub fn scene_world_from_json(text: str, now_ms: f64) -> Option<World> {
+    let doc: SceneDoc = try {
+        std.json.decode<SceneDoc>(text)?
+    } catch {
+        std.json.Bad { .. } => return .None
+    }
+    scene_doc_to_world(move doc, now_ms)
+}
+
+test "scene JSON roundtrip keeps the general scenario" {
+    let w = new_world("general", 0.0)
+    let json = scene_json_from_world(w)
+    assert json.len() > 1000
+    let w2 = scene_world_from_json(json, 0.0) ?? blank_world(0.0)
+    assert w2.tokens.len() == 213
+    assert w2.token_id == "one"
+    let sel = w2.selected_index() ?? 999u64
+    assert sel < w2.tokens.len()
+    assert w2.tokens[sel].kind is .Shooter
+    assert w2.tokens[sel].displ == 5.0
+    assert w2.tokens[sel].sub
+    assert w2.tokens[sel].selectable
+    let b1 = find_token_index(w2.tokens, "block1") ?? 999u64
+    assert b1 < w2.tokens.len()
+    assert w2.tokens[b1].kind is .ColliderToken
+    assert w2.tokens[b1].health == 1000.0
+    assert w2.tokens[b1].sub
+    let brick = find_token_index(w2.tokens, "brick1_3_4") ?? 999u64
+    assert brick < w2.tokens.len()
+    assert w2.tokens[brick].health == 150.0
+    assert w2.tokens[brick].x == -404.0
+    let a1 = find_token_index(w2.tokens, "auto1") ?? 999u64
+    assert a1 < w2.tokens.len()
+    assert w2.tokens[a1].kind is .Auto
+    assert w2.tokens[a1].plan.len() == 8
+    assert w2.tokens[a1].plan[0] == CMD_UP
+    assert w2.tokens[a1].plan.len() == 8
+}
+
+test "scene JSON roundtrip keeps rectangles and config" {
+    let w = new_world("rectangles", 0.0)
+    w.view_colliders = true
+    w.effect = EFFECT_SPIN
+    let json = scene_json_from_world(w)
+    let w2 = scene_world_from_json(json, 0.0) ?? blank_world(0.0)
+    assert w2.tokens.len() == 3
+    assert w2.view_colliders
+    assert w2.effect == EFFECT_SPIN
+    assert w2.tokens[0].id == "rectangle2"
+    assert w2.tokens[1].kind is .Rectangle
+    assert w2.tokens[1].points.len() == 4
+    assert w2.token_id == "one"
+}
+
+test "scene JSON loads every authored token kind" {
+    let json = """
+{
+      "schema_version": 1,
+      "name": "todos",
+      "effect": "brick",
+      "selected": "hero",
+      "config": {"view_grid": false, "view_colliders": true, "view_ids": true, "debug_mode": true, "auto_fps": false, "viewport_enabled": false, "grid_granularity": 25},
+      "tokens": [
+        {"kind":"image","id":"img1","x":10,"y":20,"rad":1.5,"src":"img/grass.png","w":150,"h":100,"selectable":true,"view_name":true},
+        {"kind":"collider","id":"box1","x":30,"y":40,"src":"img/concrete_block.png","w":237,"h":150,"health":700,"radius":100,"sub":true,"collider_enabled":false},
+        {"kind":"shooter","id":"hero","x":50,"y":60,"rad":0.3,"displ":5,"src":"img/token.png","w":141,"h":50,"sub":true,"bullet_count":12,"selectable":true},
+        {"kind":"auto","id":"ia1","x":70,"y":80,"src":"img/token_winter.png","w":141,"h":50,"plan":["up","left","rigth"]},
+        {"kind":"wire","id":"w1","x":0,"y":0,"points":[{"x":-10,"y":0},{"x":10,"y":0}],"closed":false,"radial":true,"color":"orange","message":"hola"},
+        {"kind":"rectangle","id":"r1","x":5,"y":-5,"w":40,"h":20,"rad":0.5},
+        {"kind":"text","id":"t1","x":1,"y":2,"msg":"Hola;;mundo","color":"#ff0000","view_name":true}
+      ]
+    }
+"""
+    let w = scene_world_from_json(json, 0.0) ?? blank_world(0.0)
+    assert w.tokens.len() == 7
+    assert w.effect == EFFECT_BRICK
+    assert !w.grid_enabled && w.view_colliders && w.view_ids && w.debug_mode
+    assert !w.auto_fps && !w.viewport_enabled
+    assert w.grid_granularity == 25.0
+    assert w.token_id == "hero"
+    let i = find_token_index(w.tokens, "box1") ?? 99u64
+    assert w.tokens[i].health == 700.0
+    assert w.tokens[i].radius == 100.0
+    assert w.tokens[i].sub
+    assert !w.tokens[i].collider_enabled
+    let s = find_token_index(w.tokens, "hero") ?? 99u64
+    assert w.tokens[s].bullet_count == 12
+    assert w.tokens[s].displ == 5.0
+    assert w.tokens[s].sub
+    let a = find_token_index(w.tokens, "ia1") ?? 99u64
+    assert w.tokens[a].plan.len() == 3
+    assert w.tokens[a].plan[2] == CMD_UNKNOWN
+    let wr = find_token_index(w.tokens, "w1") ?? 99u64
+    assert w.tokens[wr].kind is .Wire
+    assert w.tokens[wr].points.len() == 2
+    assert !w.tokens[wr].closed && w.tokens[wr].radial
+    assert w.tokens[wr].wire_color == C_ORANGE
+    assert w.tokens[wr].message == "hola"
+    let r = find_token_index(w.tokens, "r1") ?? 99u64
+    assert w.tokens[r].kind is .Rectangle
+    assert w.tokens[r].rad == 0.5
+    assert w.tokens[r].points.len() == 4
+    let tx = find_token_index(w.tokens, "t1") ?? 99u64
+    assert w.tokens[tx].kind is .TText
+    assert w.tokens[tx].color == C_RED
+    // export and reparse
+    let round = scene_json_from_world(w)
+    let w2 = scene_world_from_json(round, 0.0) ?? blank_world(0.0)
+    assert w2.tokens.len() == 7
+    assert w2.token_id == "hero"
+}
+
+test "scene JSON rejects bad input and unsupported schema" {
+    assert scene_world_from_json("{", 0.0).is_none()
+    let minimal = scene_world_from_json("{}", 0.0)
+    assert minimal is .Some(m) && m.tokens.len() == 0
+    let bad_ver = "{\"schema_version\":2,\"name\":\"x\",\"tokens\":[]}"
+    assert scene_world_from_json(bad_ver, 0.0).is_none()
+    let dup = "{\"schema_version\":1,\"tokens\":[{\"kind\":\"image\",\"id\":\"a\"},{\"kind\":\"image\",\"id\":\"a\"}]}"
+    assert scene_world_from_json(dup, 0.0).is_none()
+    let empty = "{\"schema_version\":1,\"name\":\"vacia\",\"tokens\":[]}"
+    let w = scene_world_from_json(empty, 0.0) ?? blank_world(0.0)
+    assert w.tokens.len() == 0
+    assert w.token_index == -1
+}

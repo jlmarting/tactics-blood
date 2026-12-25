@@ -30,6 +30,17 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   multi-touch, `touch-action: none`, safe-area, paneles adaptados a pantallas estrechas,
   tap táctil en canvas para el editor y resize con `visualViewport`; sin cambios en el
   núcleo Blood ni en la ABI.
+- Editor completo de escenarios en escritorio: JSON versionado (`schema_version: 1`) con
+  `@derive(std.Json)` (`SceneDoc`/`TokenDoc` para `image`, `collider`, `shooter`, `auto`,
+  `wire`, `rectangle`, `text`), ABI `tactics_scene_new`/`tactics_scene_json`,
+  `tactics_set_edit_mode`, `tactics_edit_move_selected`, `tactics_pan_camera`,
+  `tactics_center_camera`; snapshot de 96 B con cámara y flag de edición.
+- Host del editor: panel con selector de escenas (`scenes/index.json`), nueva/cargar/
+  importar/exportar JSON, deshacer/rehacer, añadir los 7 tipos, lista de objetos,
+  propiedades dinámicas y de escena, duplicar/eliminar, arrastre/pan/zoom/hit-test y botón
+  Probar; `?scene=` para abrir escenas del manifiesto.
+- Escenas JSON `scenes/{general,rectangles,ejemplo}.json` + manifiesto y guía
+  `scenes/README.md`; 56 tests Blood y smoke WASM ampliado con roundtrip y edición.
 
 ### Fixed (respecto al original)
 
