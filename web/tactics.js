@@ -78,10 +78,54 @@ function ensureImage(src) {
 
 function applyResize() {
   if (!canvas || !wasm) return
-  canvas.width = window.innerWidth
-  canvas.height = window.innerHeight * 0.95
+  const vv = window.visualViewport
+  const w = vv ? vv.width : window.innerWidth
+  const h = vv ? vv.height : window.innerHeight
+  canvas.width = Math.max(1, Math.floor(w))
+  canvas.height = Math.max(1, Math.floor(h * 0.95))
   wasm.tactics_resize(handle, canvas.width, canvas.height)
 }
+
+function canvasClickAt(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect()
+  wasm.tactics_canvas_click(handle, clientX - rect.left, clientY - rect.top)
+}
+
+function bindTouchControls() {
+  const root = document.getElementById('touch-controls')
+  if (!root || !wasm) return
+  for (const btn of root.querySelectorAll('.touch-btn[data-key]')) {
+    const key = Number(btn.dataset.key)
+    const active = new Set()
+    const press = (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      if (!active.has(e.pointerId)) {
+        active.add(e.pointerId)
+        wasm.tactics_key_down(handle, key)
+      }
+      try { btn.setPointerCapture(e.pointerId) } catch (_) {}
+      btn.classList.add('pressed')
+    }
+    const release = (e) => {
+      if (!active.has(e.pointerId)) return
+      active.delete(e.pointerId)
+      if (active.size === 0) {
+        wasm.tactics_key_up(handle, key)
+        btn.classList.remove('pressed')
+      }
+    }
+    btn.addEventListener('pointerdown', press)
+    btn.addEventListener('pointerup', release)
+    btn.addEventListener('pointercancel', release)
+    btn.addEventListener('lostpointercapture', release)
+    btn.addEventListener('contextmenu', (e) => e.preventDefault())
+    btn.addEventListener('dragstart', (e) => e.preventDefault())
+  }
+}
+
+let lastTouchTap = 0
+let canvasTouchStart = null
 
 function readSnapshot() {
   ensureCap(4096)
@@ -349,10 +393,27 @@ function bindInput() {
   document.onkeyup = (e) => wasm.tactics_key_up(handle, downCode(e))
   document.addEventListener('keypress', (e) => wasm.tactics_key_press(handle, pressCode(e)))
   canvas.addEventListener('click', (e) => {
-    const rect = canvas.getBoundingClientRect()
-    wasm.tactics_canvas_click(handle, e.clientX - rect.left, e.clientY - rect.top)
+    if (Date.now() - lastTouchTap < 600) return
+    canvasClickAt(e.clientX, e.clientY)
+  })
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return
+    canvasTouchStart = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  })
+  canvas.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'touch' || !canvasTouchStart || canvasTouchStart.id !== e.pointerId) return
+    const dx = e.clientX - canvasTouchStart.x
+    const dy = e.clientY - canvasTouchStart.y
+    canvasTouchStart = null
+    if (dx * dx + dy * dy > 144) return
+    lastTouchTap = Date.now()
+    canvasClickAt(e.clientX, e.clientY)
+  })
+  canvas.addEventListener('pointercancel', (e) => {
+    if (canvasTouchStart && canvasTouchStart.id === e.pointerId) canvasTouchStart = null
   })
   window.onresize = () => applyResize()
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', () => applyResize())
 }
 
 function frame() {
@@ -380,6 +441,7 @@ async function main() {
   applyResize()
   bindUI()
   bindInput()
+  bindTouchControls()
   for (const src of IMAGE_ASSETS) ensureImage(src)
   // First logic/render tick happens on the next animation frame; populate DOM first.
   const first = updateUI()
