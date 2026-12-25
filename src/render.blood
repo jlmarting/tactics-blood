@@ -12,7 +12,7 @@ pub const CIRCLE_STROKE: u32 = 2u32
 
 pub const CMD_RECORD_BYTES: u64 = 80u64
 pub const RENDER_HEADER_BYTES: u64 = 32u64
-pub const SNAP_HEADER_BYTES: u64 = 80u64
+pub const SNAP_HEADER_BYTES: u64 = 96u64
 
 priv fn emit_cmd(mut recs: std.bytes.Bytes, op: u32, color: u32, color2: u32, flags: u32,
                 x: f64, y: f64, a: f64, b: f64, rad: f64, lw: f64,
@@ -301,6 +301,7 @@ pub fn snapshot_build(mut w: World) {
         | (if w.view_ids { 16u32 } else { 0u32 })
         | (if w.debug_mode { 32u32 } else { 0u32 })
         | (if w.pause { 64u32 } else { 0u32 })
+        | (if w.edit_mode { 128u32 } else { 0u32 })
     let eff_name = effect_name(w.effect)
     let out = std.bytes.Bytes.new()
     out.push_u32_le(w.tokens.len().to_u32())
@@ -319,6 +320,8 @@ pub fn snapshot_build(mut w: World) {
     out.push_u64_le(std.f64.to_bits(w.scale))
     out.push_u32_le(0u32)
     out.push_u32_le(0u32)
+    out.push_u64_le(std.f64.to_bits(w.cam_x))
+    out.push_u64_le(std.f64.to_bits(w.cam_y))
     out.push_str(w.engine_info)
     out.push_str(w.message)
     out.push_str(w.token_id)

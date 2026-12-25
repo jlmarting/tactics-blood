@@ -48,12 +48,13 @@ function snapshot(h) {
   const dv = new DataView(e.memory.buffer, scratch, n)
   const u32 = (o) => dv.getUint32(o, true)
   const f64 = (o) => dv.getFloat64(o, true)
-  let off = 80
+  let off = 96
   const str = (len) => { const s = dec.decode(b.subarray(off, off + len)); off += len; return s }
   const out = {
     totalTokens: u32(0), renderCount: u32(4), selectableCount: u32(8),
     selectedPresent: u32(12) !== 0, selectedIndex: dv.getInt32(16, true), flags: u32(20),
     fps: f64(40), realFps: f64(48), avgInterval: f64(56), scale: f64(64),
+    camX: f64(80), camY: f64(88),
   }
   out.engineInfo = str(u32(24))
   out.message = str(u32(28))
@@ -175,8 +176,62 @@ const rRect = render(h2)
 assert(rRect.images.includes('img/token.png'), 'rectangles player image')
 assert(e.tactics_free(h2) === 1, 'free h2')
 
+
+function sceneJson(h) {
+  let n = Number(e.tactics_scene_json(h, scratch, scratchCap))
+  assert(n > 0, 'scene json size')
+  if (n > scratchCap) { ensureCap(n); n = Number(e.tactics_scene_json(h, scratch, scratchCap)) }
+  return dec.decode(new Uint8Array(e.memory.buffer, scratch, n))
+}
+
+assert(e.tactics_scene_new(0, 0, 0) === 0n, 'invalid scene json returns 0')
+
+// Scene JSON files and editor ABI.
+const ejemploText = readFileSync(join(root, 'scenes/ejemplo.json'), 'utf8')
+const hEj = withBytes(ejemploText, (p, len) => e.tactics_scene_new(p, len, 0))
+assert(hEj !== 0n, 'ejemplo scene handle')
+e.tactics_resize(hEj, 800, 600)
+assert(e.tactics_tick(hEj, 20) === 1, 'ejemplo tick')
+const sEj = snapshot(hEj)
+assert(sEj.totalTokens === 7, 'ejemplo tokens 7, got ' + sEj.totalTokens)
+assert(sEj.selectedId === 'hero', 'ejemplo selected hero')
+const ejScene = JSON.parse(sceneJson(hEj))
+assert(ejScene.schema_version === 1 && ejScene.name === 'ejemplo', 'ejemplo json header')
+assert(ejScene.tokens.length === 7, 'ejemplo json tokens 7')
+const kinds = new Set(ejScene.tokens.map((t) => t.kind))
+for (const k of ['shooter', 'collider', 'auto', 'image', 'wire', 'rectangle', 'text']) {
+  assert(kinds.has(k), 'ejemplo kind ' + k)
+}
+// Edit mode: move selected token, pan camera, center camera.
+e.tactics_set_edit_mode(hEj, 1)
+const sEd = snapshot(hEj)
+assert((sEd.flags & 128) !== 0, 'edit mode flag')
+const beforeHero = JSON.parse(sceneJson(hEj)).tokens.find((t) => t.id === 'hero')
+assert(e.tactics_edit_move_selected(hEj, 10, -5) === 1, 'edit move selected')
+const afterHero = JSON.parse(sceneJson(hEj)).tokens.find((t) => t.id === 'hero')
+assert(afterHero.x === beforeHero.x + 10 && afterHero.y === beforeHero.y - 5, 'edit move coordinates')
+const camBefore = snapshot(hEj)
+e.tactics_pan_camera(hEj, 25, -15)
+const camAfter = snapshot(hEj)
+assert(camAfter.camX === camBefore.camX + 25 && camAfter.camY === camBefore.camY - 15, 'pan camera')
+e.tactics_center_camera(hEj)
+const camCentered = snapshot(hEj)
+assert(Math.abs(camCentered.camX - (800 / (2 * camCentered.scale) - afterHero.x)) < 1e-6, 'center camera x')
+e.tactics_set_edit_mode(hEj, 0)
+assert((snapshot(hEj).flags & 128) === 0, 'edit mode off')
+assert(e.tactics_free(hEj) === 1, 'free ejemplo')
+
+const generalText = readFileSync(join(root, 'scenes/general.json'), 'utf8')
+const hGen = withBytes(generalText, (p, len) => e.tactics_scene_new(p, len, 0))
+assert(hGen !== 0n, 'general json handle')
+e.tactics_resize(hGen, 800, 600)
+e.tactics_tick(hGen, 20)
+const sGen = snapshot(hGen)
+assert(sGen.totalTokens === 213 && sGen.selectedId === 'one', 'general json loads 213 tokens')
+assert(e.tactics_free(hGen) === 1, 'free general json')
+
 assert(e.tactics_free(h) === 1, 'free h')
 assert(e.tactics_free(h) === 0, 'double free returns 0')
 e.blood_free(scratch, scratchCap)
 
-console.log('ok wasm smoke: general=213 tokens, render commands=' + r0.cmdCount + ', rect=3, editor/fire/options ok')
+console.log('ok wasm smoke: general=213 tokens, render commands=' + r0.cmdCount + ', rect=3, scenes/editor ok')

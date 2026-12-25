@@ -137,7 +137,7 @@ function readSnapshot() {
   }
   const b = memBytes(scratchPtr, total)
   const dv = memView(scratchPtr, total)
-  let off = 80
+  let off = 96
   const readStr = (len) => {
     const s = decoder.decode(b.subarray(off, off + len))
     off += len
@@ -157,6 +157,8 @@ function readSnapshot() {
   const realFps = dv.getFloat64(48, true)
   const avgInterval = dv.getFloat64(56, true)
   const scale = dv.getFloat64(64, true)
+  const camX = dv.getFloat64(80, true)
+  const camY = dv.getFloat64(88, true)
   const engineInfo = readStr(engineLen)
   const message = readStr(messageLen)
   const selectedId = readStr(selectedIdLen)
@@ -169,10 +171,10 @@ function readSnapshot() {
   }
   return {
     totalTokens, renderCount, selectableCount, selectedPresent, selectedIndex, flags,
-    fps, realFps, avgInterval, scale, engineInfo, message, selectedId, effect, tokens,
+    fps, realFps, avgInterval, scale, camX, camY, engineInfo, message, selectedId, effect, tokens,
     grid: (flags & 1) !== 0, colliders: (flags & 2) !== 0, autoFps: (flags & 4) !== 0,
     viewport: (flags & 8) !== 0, ids: (flags & 16) !== 0, debug: (flags & 32) !== 0,
-    paused: (flags & 64) !== 0,
+    paused: (flags & 64) !== 0, editMode: (flags & 128) !== 0,
   }
 }
 
@@ -280,12 +282,746 @@ function updateUI() {
     lastTokenSig = sig
     reloadTokenSelector(s)
   }
+  lastSnapshot = s
   return s
 }
 
 function formatNum(v) {
   if (!Number.isFinite(v)) return String(v)
   return Number.isInteger(v) ? String(v) : String(Math.round(v * 100) / 100)
+}
+
+// ── Editor de escenarios (escritorio) ───────────────────────────────────
+let lastSnapshot = null
+const editor = {
+  open: false,
+  model: null,
+  selectedId: '',
+  scenes: [],
+  undo: [],
+  redo: [],
+  drag: null,
+}
+
+const EDITOR_EFFECTS = ['RND', 'damage', 'spin', 'displace', 'split', 'brick']
+const EDITOR_SCENE_DEFAULTS = {
+  view_grid: true, view_colliders: false, view_ids: false, debug_mode: false,
+  auto_fps: true, viewport_enabled: true, grid_granularity: 50,
+}
+
+function setEditorStatus(msg, isError = false) {
+  const el = document.getElementById('editor-status')
+  if (!el) return
+  el.textContent = msg || ''
+  el.classList.toggle('error', !!isError)
+}
+
+function sceneJsonFromBlood() {
+  ensureCap(65536)
+  let total = Number(wasm.tactics_scene_json(handle, scratchPtr, scratchCap))
+  if (total < 0) throw new Error('tactics_scene_json failed')
+  if (total > scratchCap) {
+    ensureCap(total)
+    total = Number(wasm.tactics_scene_json(handle, scratchPtr, scratchCap))
+  }
+  return decoder.decode(memBytes(scratchPtr, total))
+}
+
+function syncAfterWorldChange() {
+  const s = updateUI()
+  syncInitialUI(s)
+  lastSnapshot = s
+}
+
+function refreshEditor() {
+  if (!editor.open) return
+  try {
+    const model = JSON.parse(sceneJsonFromBlood())
+    editor.model = model
+    const ids = (model.tokens || []).map((t) => t.id)
+    if (!editor.selectedId || !ids.includes(editor.selectedId)) {
+      editor.selectedId = model.selected && ids.includes(model.selected) ? model.selected : (ids[0] || '')
+    }
+    renderEditor()
+  } catch (err) {
+    setEditorStatus('Error leyendo la escena: ' + err.message, true)
+  }
+}
+
+function applySceneText(text, pushUndo = true) {
+  const before = editor.model ? JSON.stringify(editor.model) : null
+  const nh = withUtf8(text, (ptr, len) => wasm.tactics_scene_new(ptr, len, performance.now()))
+  if (!nh) {
+    setEditorStatus('JSON de escena inválido (revisa schema_version y tokens)', true)
+    return false
+  }
+  if (handle) wasm.tactics_free(handle)
+  handle = nh
+  if (editor.open) wasm.tactics_set_edit_mode(handle, 1)
+  applyResize()
+  if (pushUndo && before) {
+    editor.undo.push(before)
+    if (editor.undo.length > 60) editor.undo.shift()
+    editor.redo = []
+  }
+  syncAfterWorldChange()
+  if (editor.open) refreshEditor()
+  return true
+}
+
+function commitEditor(mutator, okMessage = '') {
+  if (!editor.model) return false
+  const before = JSON.stringify(editor.model)
+  try { mutator(editor.model) } catch (err) {
+    setEditorStatus('Cambio inválido: ' + err.message, true)
+    return false
+  }
+  if (editor.selectedId) editor.model.selected = editor.selectedId
+  const text = JSON.stringify(editor.model)
+  const nh = withUtf8(text, (ptr, len) => wasm.tactics_scene_new(ptr, len, performance.now()))
+  if (!nh) {
+    setEditorStatus('La escena resultante no es válida (id duplicado/vacío, tipo o valor incorrecto)', true)
+    refreshEditor()
+    return false
+  }
+  if (handle) wasm.tactics_free(handle)
+  handle = nh
+  if (editor.open) wasm.tactics_set_edit_mode(handle, 1)
+  applyResize()
+  editor.undo.push(before)
+  if (editor.undo.length > 60) editor.undo.shift()
+  editor.redo = []
+  syncAfterWorldChange()
+  refreshEditor()
+  if (okMessage) setEditorStatus(okMessage)
+  return true
+}
+
+function selectedEditorToken() {
+  if (!editor.model) return null
+  return (editor.model.tokens || []).find((t) => t.id === editor.selectedId) || null
+}
+
+function selectEditorToken(id, center = true) {
+  if (!editor.model || !id) return
+  const ok = withUtf8(id, (ptr, len) => wasm.tactics_select_token(handle, ptr, len))
+  if (!ok) return
+  editor.selectedId = id
+  editor.model.selected = id
+  if (center) wasm.tactics_center_camera(handle)
+  refreshEditor()
+}
+
+function undoEditor() {
+  if (!editor.undo.length || !editor.model) return
+  const cur = JSON.stringify(editor.model)
+  const prev = editor.undo.pop()
+  editor.redo.push(cur)
+  if (applySceneText(prev, false)) setEditorStatus('Deshecho')
+}
+
+function redoEditor() {
+  if (!editor.redo.length || !editor.model) return
+  const cur = JSON.stringify(editor.model)
+  const next = editor.redo.pop()
+  editor.undo.push(cur)
+  if (applySceneText(next, false)) setEditorStatus('Rehecho')
+}
+
+function uniqueEditorId(base) {
+  const ids = new Set((editor.model && editor.model.tokens ? editor.model.tokens : []).map((t) => t.id))
+  if (!ids.has(base)) return base
+  let n = 2
+  while (ids.has(base + '_' + n)) n++
+  return base + '_' + n
+}
+
+function viewCenterMap() {
+  const s = lastSnapshot || readSnapshot()
+  const scale = s.scale || 1
+  return {
+    x: Math.round((canvas.width / 2) / scale - s.camX),
+    y: Math.round((canvas.height / 2) / scale - s.camY),
+  }
+}
+
+function makeEditorToken(kind, x, y) {
+  if (kind === 'collider') {
+    return { kind: 'collider', id: uniqueEditorId('block'), x, y, rad: 0, displ: 1,
+      src: 'img/concrete_block.png', w: 237, h: 150, health: 1000, radius: 118.5,
+      sub: false, collider_enabled: true, selectable: true, view_name: false }
+  }
+  if (kind === 'shooter') {
+    return { kind: 'shooter', id: uniqueEditorId('shooter'), x, y, rad: 0, displ: 5,
+      src: 'img/token.png', w: 141, h: 50, health: 1000, radius: 70.5,
+      sub: true, collider_enabled: true, selectable: true, view_name: false, bullet_count: 2000 }
+  }
+  if (kind === 'auto') {
+    return { kind: 'auto', id: uniqueEditorId('auto'), x, y, rad: 0, displ: 1,
+      src: 'img/token_winter.png', w: 141, h: 50, health: 1000, radius: 70.5,
+      sub: false, collider_enabled: true, selectable: true, view_name: false,
+      plan: ['up', 'up', 'left', 'up'] }
+  }
+  if (kind === 'image') {
+    return { kind: 'image', id: uniqueEditorId('image'), x, y, rad: 0, displ: 1,
+      src: 'img/grass.png', w: 150, h: 100, selectable: false, view_name: false }
+  }
+  if (kind === 'wire') {
+    return { kind: 'wire', id: uniqueEditorId('wire'), x, y, rad: 0, displ: 1,
+      points: [{ x: x - 60, y: y - 40 }, { x: x + 60, y: y - 40 }, { x: x + 60, y: y + 40 }, { x: x - 60, y: y + 40 }],
+      closed: true, radial: false, color: 'white', message: '', selectable: true, view_name: false }
+  }
+  if (kind === 'rectangle') {
+    return { kind: 'rectangle', id: uniqueEditorId('rect'), x, y, rad: 0, displ: 1,
+      w: 120, h: 80, selectable: true, view_name: false }
+  }
+  return { kind: 'text', id: uniqueEditorId('text'), x, y, msg: 'Texto', color: 'green', view_name: false }
+}
+
+function addEditorToken(kind) {
+  if (!editor.model) return
+  const c = viewCenterMap()
+  const t = makeEditorToken(kind, c.x, c.y)
+  editor.selectedId = t.id
+  commitEditor((m) => { m.tokens.push(t); m.selected = t.id }, 'Añadido ' + t.id + ' (' + kind + ')')
+}
+
+function duplicateEditorToken() {
+  const t = selectedEditorToken()
+  if (!t) return
+  const copy = JSON.parse(JSON.stringify(t))
+  copy.id = uniqueEditorId(t.id + '_copy')
+  copy.x = (copy.x || 0) + 30
+  copy.y = (copy.y || 0) + 30
+  if (Array.isArray(copy.points)) copy.points = copy.points.map((p) => ({ x: p.x + 30, y: p.y + 30 }))
+  editor.selectedId = copy.id
+  commitEditor((m) => { m.tokens.push(copy); m.selected = copy.id }, 'Duplicado ' + t.id + ' → ' + copy.id)
+}
+
+function deleteEditorToken() {
+  const t = selectedEditorToken()
+  if (!t) return
+  const idx = editor.model.tokens.findIndex((x) => x.id === t.id)
+  if (idx < 0) return
+  const next = editor.model.tokens[idx + 1] || editor.model.tokens[idx - 1] || null
+  editor.selectedId = next ? next.id : ''
+  commitEditor((m) => { m.tokens.splice(idx, 1); m.selected = editor.selectedId }, 'Eliminado ' + t.id)
+}
+
+function fieldRow(container, label, input) {
+  const row = document.createElement('div')
+  row.className = 'ed-field'
+  const lab = document.createElement('label')
+  lab.textContent = label
+  row.append(lab, input)
+  container.appendChild(row)
+}
+
+function textInput(container, label, value, onCommit) {
+  const inp = document.createElement('input')
+  inp.type = 'text'
+  inp.value = value === undefined || value === null ? '' : String(value)
+  inp.addEventListener('change', () => onCommit(inp.value))
+  fieldRow(container, label, inp)
+}
+
+function numberInput(container, label, value, onCommit, step = 'any') {
+  const inp = document.createElement('input')
+  inp.type = 'number'
+  inp.step = step
+  inp.value = value === undefined || value === null ? '' : String(value)
+  inp.addEventListener('change', () => {
+    const v = Number(inp.value)
+    if (inp.value.trim() === '' || !Number.isFinite(v)) {
+      setEditorStatus(label + ': número inválido', true)
+      refreshEditor()
+      return
+    }
+    onCommit(v)
+  })
+  fieldRow(container, label, inp)
+}
+
+function checkInput(container, label, checked, onCommit) {
+  const lab = document.createElement('label')
+  lab.className = 'ed-check'
+  const inp = document.createElement('input')
+  inp.type = 'checkbox'
+  inp.checked = !!checked
+  inp.addEventListener('change', () => onCommit(inp.checked))
+  lab.append(inp, document.createTextNode(label))
+  container.appendChild(lab)
+}
+
+function textAreaInput(container, label, value, onCommit) {
+  const wrap = document.createElement('div')
+  wrap.className = 'ed-field'
+  const lab = document.createElement('label')
+  lab.textContent = label
+  const ta = document.createElement('textarea')
+  ta.value = value === undefined || value === null ? '' : String(value)
+  ta.addEventListener('change', () => onCommit(ta.value))
+  wrap.append(lab, ta)
+  container.appendChild(wrap)
+}
+
+function selectInput(container, label, value, options, onCommit) {
+  const sel = document.createElement('select')
+  for (const opt of options) {
+    const o = document.createElement('option')
+    o.value = opt.value
+    o.text = opt.label
+    if (opt.value === value) o.selected = true
+    sel.appendChild(o)
+  }
+  sel.addEventListener('change', () => onCommit(sel.value))
+  fieldRow(container, label, sel)
+}
+
+function mutateTokenField(key, value) {
+  const id = editor.selectedId
+  commitEditor((m) => {
+    const tok = m.tokens.find((t) => t.id === id)
+    if (tok) tok[key] = value
+  }, key + ' actualizado')
+}
+
+function renderTokenProps() {
+  const root = document.getElementById('editor-props')
+  if (!root) return
+  root.innerHTML = ''
+  const t = selectedEditorToken()
+  if (!t) {
+    const p = document.createElement('p')
+    p.textContent = 'Ningún token seleccionado.'
+    root.appendChild(p)
+    return
+  }
+  textInput(root, 'id', t.id, (v) => {
+    const id = v.trim()
+    const old = t.id
+    if (!id) { setEditorStatus('El id no puede estar vacío', true); refreshEditor(); return }
+    if (id !== old && editor.model.tokens.some((x) => x.id === id)) {
+      setEditorStatus('Id duplicado: ' + id, true)
+      refreshEditor()
+      return
+    }
+    editor.selectedId = id
+    commitEditor((m) => {
+      const tok = m.tokens.find((x) => x.id === old)
+      if (tok) tok.id = id
+      if (m.selected === old) m.selected = id
+    }, 'id actualizado')
+  })
+  if ('x' in t) numberInput(root, 'x', t.x, (v) => mutateTokenField('x', v))
+  if ('y' in t) numberInput(root, 'y', t.y, (v) => mutateTokenField('y', v))
+  if ('rad' in t) numberInput(root, 'rad', t.rad, (v) => mutateTokenField('rad', v))
+  if ('displ' in t) numberInput(root, 'displ', t.displ, (v) => mutateTokenField('displ', v))
+  if ('src' in t) textInput(root, 'src', t.src, (v) => mutateTokenField('src', v))
+  if ('w' in t) numberInput(root, 'w', t.w, (v) => mutateTokenField('w', v))
+  if ('h' in t) numberInput(root, 'h', t.h, (v) => mutateTokenField('h', v))
+  if ('health' in t) numberInput(root, 'health', t.health, (v) => mutateTokenField('health', v))
+  if ('radius' in t) numberInput(root, 'radius', t.radius, (v) => mutateTokenField('radius', v))
+  if ('bullet_count' in t) numberInput(root, 'bullet_count', t.bullet_count, (v) => mutateTokenField('bullet_count', Math.trunc(v)), '1')
+  if ('plan' in t) {
+    textAreaInput(root, 'plan (comandos)', (t.plan || []).join(' '), (v) => {
+      const plan = v.split(/[\s,]+/).map((s) => s.trim()).filter((s) => s.length > 0)
+      mutateTokenField('plan', plan)
+    })
+  }
+  if ('points' in t) {
+    textAreaInput(root, 'points (x,y por línea)', (t.points || []).map((p) => `${p.x},${p.y}`).join('\n'), (v) => {
+      const pts = []
+      const lines = v.split(/\r?\n/)
+      for (const line of lines) {
+        const s = line.trim()
+        if (!s) continue
+        const parts = s.split(/[,\s]+/).filter((x) => x.length > 0)
+        if (parts.length !== 2) { setEditorStatus('Punto inválido: ' + line, true); refreshEditor(); return }
+        const px = Number(parts[0])
+        const py = Number(parts[1])
+        if (!Number.isFinite(px) || !Number.isFinite(py)) { setEditorStatus('Punto inválido: ' + line, true); refreshEditor(); return }
+        pts.push({ x: px, y: py })
+      }
+      mutateTokenField('points', pts)
+    })
+  }
+  if ('message' in t) textInput(root, 'message', t.message, (v) => mutateTokenField('message', v))
+  if ('msg' in t) textAreaInput(root, 'msg (;; salto)', t.msg, (v) => mutateTokenField('msg', v))
+  if ('color' in t) textInput(root, 'color', t.color || '', (v) => mutateTokenField('color', v.trim() || 'white'))
+  for (const key of ['selectable', 'view_name', 'sub', 'collider_enabled', 'closed', 'radial']) {
+    if (key in t) checkInput(root, key, t[key], (v) => mutateTokenField(key, v))
+  }
+}
+
+function renderSceneProps() {
+  const root = document.getElementById('editor-scene-props')
+  if (!root || !editor.model) return
+  root.innerHTML = ''
+  const m = editor.model
+  textInput(root, 'name', m.name || '', (v) => commitEditor((x) => { x.name = v }, 'Escena renombrada'))
+  selectInput(root, 'effect', m.effect || 'damage', EDITOR_EFFECTS.map((e) => ({ value: e, label: e })),
+    (v) => commitEditor((x) => { x.effect = v }, 'Efecto actualizado'))
+  const ids = (m.tokens || []).map((t) => t.id)
+  const selOpts = [{ value: '', label: '(ninguno)' }].concat(ids.map((id) => ({ value: id, label: id })))
+  selectInput(root, 'selected', editor.selectedId || '', selOpts, (v) => {
+    if (v) selectEditorToken(v, true)
+    else { editor.selectedId = ''; commitEditor((x) => { x.selected = '' }, 'Selección vacía') }
+  })
+  const cfg = m.config || {}
+  numberInput(root, 'grid_granularity', cfg.grid_granularity ?? 50, (v) => commitEditor((x) => {
+    x.config = x.config || Object.assign({}, EDITOR_SCENE_DEFAULTS)
+    x.config.grid_granularity = v
+  }, 'grid_granularity actualizado'))
+  for (const key of ['view_grid', 'view_colliders', 'view_ids', 'debug_mode', 'auto_fps', 'viewport_enabled']) {
+    checkInput(root, key, cfg[key] !== undefined ? cfg[key] : EDITOR_SCENE_DEFAULTS[key], (v) => commitEditor((x) => {
+      x.config = x.config || Object.assign({}, EDITOR_SCENE_DEFAULTS)
+      x.config[key] = v
+    }, key + ' actualizado'))
+  }
+}
+
+function renderEditor() {
+  if (!editor.open || !editor.model) return
+  const m = editor.model
+  const count = document.getElementById('editor-count')
+  if (count) count.textContent = String((m.tokens || []).length)
+  const sel = document.getElementById('editor-scene-list')
+  if (sel && m.name) {
+    const match = editor.scenes.find((s) => s.id === m.name || s.name === m.name)
+    if (match) sel.value = match.id
+  }
+  const root = document.getElementById('editor-objects')
+  if (root) {
+    root.innerHTML = ''
+    for (const t of m.tokens || []) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'ed-obj' + (t.id === editor.selectedId ? ' selected' : '')
+      const left = document.createElement('span')
+      left.textContent = t.id
+      const right = document.createElement('span')
+      right.className = 'kind'
+      right.textContent = t.kind
+      btn.append(left, right)
+      btn.addEventListener('click', () => selectEditorToken(t.id, true))
+      root.appendChild(btn)
+    }
+  }
+  renderTokenProps()
+  renderSceneProps()
+  const undo = document.getElementById('editor-undo')
+  const redo = document.getElementById('editor-redo')
+  if (undo) undo.disabled = editor.undo.length === 0
+  if (redo) redo.disabled = editor.redo.length === 0
+}
+
+function openEditor() {
+  if (!wasm) return
+  editor.open = true
+  const panel = document.getElementById('editor-panel')
+  if (panel) panel.classList.add('open')
+  document.body.classList.add('editor-open')
+  wasm.tactics_set_edit_mode(handle, 1)
+  editor.selectedId = ''
+  refreshEditor()
+  setEditorStatus('Editor activo: clic selecciona, arrastrar mueve, arrastrar en vacío o botón derecho panea, rueda zoom.')
+}
+
+function closeEditor() {
+  if (!editor.open) return
+  editor.open = false
+  editor.drag = null
+  const panel = document.getElementById('editor-panel')
+  if (panel) panel.classList.remove('open')
+  document.body.classList.remove('editor-open')
+  if (wasm) wasm.tactics_set_edit_mode(handle, 0)
+  setEditorStatus('')
+}
+
+function newEditorScene() {
+  const blank = {
+    schema_version: 1,
+    name: 'nueva',
+    effect: 'damage',
+    selected: 'one',
+    config: Object.assign({}, EDITOR_SCENE_DEFAULTS),
+    tokens: [makeEditorToken('shooter', 50, 50)],
+  }
+  blank.tokens[0].id = 'one'
+  blank.selected = 'one'
+  if (applySceneText(JSON.stringify(blank), true)) {
+    editor.selectedId = 'one'
+    refreshEditor()
+    setEditorStatus('Escena nueva creada')
+  }
+}
+
+async function loadManifest() {
+  try {
+    const resp = await fetch(new URL('../scenes/index.json', import.meta.url))
+    if (!resp.ok) throw new Error('HTTP ' + resp.status)
+    const data = await resp.json()
+    editor.scenes = Array.isArray(data.scenes) ? data.scenes : []
+  } catch (err) {
+    editor.scenes = []
+  }
+  const sel = document.getElementById('editor-scene-list')
+  if (sel) {
+    sel.innerHTML = ''
+    for (const sc of editor.scenes) {
+      const opt = document.createElement('option')
+      opt.value = sc.id
+      opt.text = sc.name || sc.id
+      sel.appendChild(opt)
+    }
+  }
+}
+
+async function loadManifestScene(id, pushUndo = true, announce = true) {
+  const sc = editor.scenes.find((s) => s.id === id) || editor.scenes.find((s) => s.name === id)
+  if (!sc) {
+    if (announce) setEditorStatus('Escena no encontrada: ' + id, true)
+    return false
+  }
+  try {
+    const resp = await fetch(new URL('../' + sc.file, import.meta.url))
+    if (!resp.ok) throw new Error('HTTP ' + resp.status)
+    const text = await resp.text()
+    const ok = applySceneText(text, pushUndo)
+    if (ok && announce) setEditorStatus('Escena cargada: ' + (sc.name || sc.id))
+    return ok
+  } catch (err) {
+    if (announce) setEditorStatus('No se pudo cargar ' + id + ': ' + err.message, true)
+    return false
+  }
+}
+
+function exportEditorScene() {
+  if (!editor.model) return
+  const json = sceneJsonFromBlood()
+  const model = JSON.parse(json)
+  const name = String(model.name || 'escena').trim().replace(/[^a-zA-Z0-9_-]+/g, '_') || 'escena'
+  const blob = new Blob([JSON.stringify(model, null, 2) + '\n'], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name + '.json'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  setEditorStatus('Exportado ' + name + '.json')
+}
+
+function bindEditor() {
+  const get = (id) => document.getElementById(id)
+  const open = get('open-editor')
+  if (open) open.onclick = () => { openEditor(); open.blur() }
+  const close = get('editor-close')
+  if (close) close.onclick = () => closeEditor()
+  const play = get('editor-play')
+  if (play) play.onclick = () => closeEditor()
+  const neu = get('editor-new')
+  if (neu) neu.onclick = () => newEditorScene()
+  const load = get('editor-load')
+  if (load) load.onclick = () => {
+    const sel = get('editor-scene-list')
+    if (sel && sel.value) loadManifestScene(sel.value, true)
+  }
+  const exp = get('editor-export')
+  if (exp) exp.onclick = () => exportEditorScene()
+  const imp = get('editor-import')
+  const file = get('editor-file')
+  if (imp && file) {
+    imp.onclick = () => file.click()
+    file.onchange = async (e) => {
+      const f = e.target.files && e.target.files[0]
+      if (!f) return
+      try {
+        const text = await f.text()
+        if (applySceneText(text, true)) setEditorStatus('Importado: ' + f.name)
+      } catch (err) {
+        setEditorStatus('Error importando: ' + err.message, true)
+      }
+      e.target.value = ''
+    }
+  }
+  const undo = get('editor-undo')
+  if (undo) undo.onclick = () => undoEditor()
+  const redo = get('editor-redo')
+  if (redo) redo.onclick = () => redoEditor()
+  const dup = get('editor-duplicate')
+  if (dup) dup.onclick = () => duplicateEditorToken()
+  const del = get('editor-delete')
+  if (del) del.onclick = () => deleteEditorToken()
+  for (const btn of document.querySelectorAll('#editor-add button[data-add]')) {
+    btn.onclick = () => addEditorToken(btn.dataset.add)
+  }
+}
+
+function editorMapPoint(clientX, clientY, s) {
+  const rect = canvas.getBoundingClientRect()
+  const snap = s || lastSnapshot || readSnapshot()
+  const scale = snap.scale || 1
+  return {
+    x: (clientX - rect.left) / scale - snap.camX,
+    y: (clientY - rect.top) / scale - snap.camY,
+  }
+}
+
+function distPointSegment(px, py, ax, ay, bx, by) {
+  const abx = bx - ax
+  const aby = by - ay
+  const den = abx * abx + aby * aby
+  if (den === 0) return Math.hypot(px - ax, py - ay)
+  let t = ((px - ax) * abx + (py - ay) * aby) / den
+  t = Math.max(0, Math.min(1, t))
+  return Math.hypot(px - (ax + t * abx), py - (ay + t * aby))
+}
+
+function hitTestToken(t, x, y) {
+  if (!t) return false
+  if (t.kind === 'wire') {
+    const pts = t.points || []
+    if (pts.length === 0) return Math.hypot(x - (t.x || 0), y - (t.y || 0)) <= 16
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]
+      const b = pts[(i + 1) % pts.length]
+      if (t.closed === false && i === pts.length - 1) break
+      if (distPointSegment(x, y, a.x, a.y, b.x, b.y) <= 12) return true
+    }
+    return Math.hypot(x - (t.x || 0), y - (t.y || 0)) <= 16
+  }
+  if (t.kind === 'rectangle') {
+    const dx = x - (t.x || 0)
+    const dy = y - (t.y || 0)
+    const rad = -(t.rad || 0)
+    const lx = dx * Math.cos(rad) - dy * Math.sin(rad)
+    const ly = dx * Math.sin(rad) + dy * Math.cos(rad)
+    return Math.abs(lx) <= (t.w || 0) / 2 && Math.abs(ly) <= (t.h || 0) / 2
+  }
+  if (t.kind === 'text') {
+    const lines = String(t.msg || '').split(';;')
+    const maxLen = Math.max(1, ...lines.map((l) => l.length))
+    const width = maxLen * 8
+    const height = Math.max(1, lines.length) * 15
+    return x >= (t.x || 0) && x <= (t.x || 0) + width && y >= (t.y || 0) - 12 && y <= (t.y || 0) - 12 + height
+  }
+  const r = Math.max(t.radius || 0, (t.w || 0) / 2, (t.h || 0) / 2, 16)
+  return Math.hypot(x - (t.x || 0), y - (t.y || 0)) <= r
+}
+
+function hitTestEditor(x, y) {
+  if (!editor.model) return null
+  const toks = editor.model.tokens || []
+  for (let i = toks.length - 1; i >= 0; i--) {
+    if (hitTestToken(toks[i], x, y)) return toks[i]
+  }
+  return null
+}
+
+function bindEditorCanvas() {
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!editor.open || e.pointerType === 'touch') return
+    if (e.button === 1 || e.button === 2) {
+      editor.drag = { mode: 'pan', lastX: e.clientX, lastY: e.clientY, pointerId: e.pointerId }
+      try { canvas.setPointerCapture(e.pointerId) } catch (_) {}
+      e.preventDefault()
+      return
+    }
+    if (e.button !== 0) return
+    const pt = editorMapPoint(e.clientX, e.clientY)
+    const hit = hitTestEditor(pt.x, pt.y)
+    if (hit) {
+      selectEditorToken(hit.id, false)
+      editor.drag = { mode: 'move', lastX: e.clientX, lastY: e.clientY, pointerId: e.pointerId, before: JSON.stringify(editor.model) }
+    } else {
+      editor.drag = { mode: 'pan', lastX: e.clientX, lastY: e.clientY, pointerId: e.pointerId }
+    }
+    try { canvas.setPointerCapture(e.pointerId) } catch (_) {}
+    e.preventDefault()
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    if (!editor.open || !editor.drag || editor.drag.pointerId !== e.pointerId) return
+    const dx = e.clientX - editor.drag.lastX
+    const dy = e.clientY - editor.drag.lastY
+    if (dx === 0 && dy === 0) return
+    editor.drag.lastX = e.clientX
+    editor.drag.lastY = e.clientY
+    const s = lastSnapshot || readSnapshot()
+    const scale = s.scale || 1
+    if (editor.drag.mode === 'move') {
+      wasm.tactics_edit_move_selected(handle, dx / scale, dy / scale)
+    } else {
+      wasm.tactics_pan_camera(handle, dx / scale, dy / scale)
+    }
+  })
+  const endDrag = (e) => {
+    if (!editor.open || !editor.drag || (e.pointerId !== undefined && editor.drag.pointerId !== e.pointerId)) return
+    const d = editor.drag
+    editor.drag = null
+    try { canvas.releasePointerCapture(d.pointerId) } catch (_) {}
+    if (d.mode === 'move') {
+      refreshEditor()
+      if (d.before && editor.model) {
+        const after = JSON.stringify(editor.model)
+        if (after !== d.before) {
+          editor.undo.push(d.before)
+          if (editor.undo.length > 60) editor.undo.shift()
+          editor.redo = []
+          renderEditor()
+        }
+      }
+    }
+  }
+  canvas.addEventListener('pointerup', endDrag)
+  canvas.addEventListener('pointercancel', endDrag)
+  canvas.addEventListener('contextmenu', (e) => { if (editor.open) e.preventDefault() })
+  canvas.addEventListener('wheel', (e) => {
+    if (!editor.open) return
+    e.preventDefault()
+    wasm.tactics_zoom(handle, e.deltaY < 0 ? 0.1 : -0.1)
+    applyResize()
+  }, { passive: false })
+}
+
+function editorSelectionBounds(t) {
+  if (!t) return null
+  if (t.kind === 'wire' && Array.isArray(t.points) && t.points.length) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const p of t.points) {
+      minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x)
+      minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y)
+    }
+    return { minX: minX - 8, minY: minY - 8, maxX: maxX + 8, maxY: maxY + 8 }
+  }
+  if (t.kind === 'text') {
+    const lines = String(t.msg || '').split(';;')
+    const maxLen = Math.max(1, ...lines.map((l) => l.length))
+    return { minX: (t.x || 0) - 4, minY: (t.y || 0) - 16, maxX: (t.x || 0) + maxLen * 8 + 4, maxY: (t.y || 0) - 12 + Math.max(1, lines.length) * 15 }
+  }
+  const r = Math.max(t.radius || 0, (t.w || 0) / 2, (t.h || 0) / 2, 16)
+  return { minX: (t.x || 0) - r, minY: (t.y || 0) - r, maxX: (t.x || 0) + r, maxY: (t.y || 0) + r }
+}
+
+function drawEditorOverlay() {
+  if (!editor.open || !editor.model || !lastSnapshot || !ctx) return
+  const t = selectedEditorToken()
+  const b = editorSelectionBounds(t)
+  if (!b) return
+  const s = lastSnapshot
+  const scale = s.scale || 1
+  const x = (b.minX + s.camX) * scale
+  const y = (b.minY + s.camY) * scale
+  const w = (b.maxX - b.minX) * scale
+  const h = (b.maxY - b.minY) * scale
+  ctx.save()
+  ctx.setLineDash([6, 4])
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#7df9ff'
+  ctx.strokeRect(x, y, w, h)
+  ctx.restore()
 }
 
 function bindUI() {
@@ -393,15 +1129,16 @@ function bindInput() {
   document.onkeyup = (e) => wasm.tactics_key_up(handle, downCode(e))
   document.addEventListener('keypress', (e) => wasm.tactics_key_press(handle, pressCode(e)))
   canvas.addEventListener('click', (e) => {
+    if (editor.open) return
     if (Date.now() - lastTouchTap < 600) return
     canvasClickAt(e.clientX, e.clientY)
   })
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch') return
+    if (editor.open || e.pointerType !== 'touch') return
     canvasTouchStart = { id: e.pointerId, x: e.clientX, y: e.clientY }
   })
   canvas.addEventListener('pointerup', (e) => {
-    if (e.pointerType !== 'touch' || !canvasTouchStart || canvasTouchStart.id !== e.pointerId) return
+    if (editor.open || e.pointerType !== 'touch' || !canvasTouchStart || canvasTouchStart.id !== e.pointerId) return
     const dx = e.clientX - canvasTouchStart.x
     const dy = e.clientY - canvasTouchStart.y
     canvasTouchStart = null
@@ -420,7 +1157,10 @@ function frame() {
   try {
     const now = performance.now()
     const drew = wasm.tactics_tick(handle, now)
-    if (drew > 0) drawFrame()
+    if (drew > 0) {
+      drawFrame()
+      drawEditorOverlay()
+    }
     updateUI()
   } catch (err) {
     fail(err)
@@ -442,11 +1182,27 @@ async function main() {
   bindUI()
   bindInput()
   bindTouchControls()
+  bindEditor()
+  bindEditorCanvas()
   for (const src of IMAGE_ASSETS) ensureImage(src)
+  await loadManifest()
+  const params = new URLSearchParams(window.location.search)
+  const wantScene = params.get('scene')
+  if (wantScene) {
+    const ok = await loadManifestScene(wantScene, false, false)
+    if (!ok) setEditorStatus('No se pudo cargar ?scene=' + wantScene + '; se usa general', true)
+  }
   // First logic/render tick happens on the next animation frame; populate DOM first.
   const first = updateUI()
   syncInitialUI(first)
-  window.__tactics = { exports: wasm, handle, snapshot: () => readSnapshot() }
+  lastSnapshot = first
+  window.__tactics = {
+    exports: wasm,
+    get handle() { return handle },
+    snapshot: () => readSnapshot(),
+    sceneJson: () => sceneJsonFromBlood(),
+    editor: () => editor,
+  }
   requestAnimationFrame(frame)
   // Let one rendered frame land before the load event (helps screenshot/smoke harnesses).
   await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))

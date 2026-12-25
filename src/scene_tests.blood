@@ -255,6 +255,40 @@ test "render list includes images, circles and text when options are enabled" {
     assert count_ops(w, OP_LINE) > 0u64
 }
 
+test "edit mode skips logic/camera, moves selected token and pans/centers" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let _ = tick(mut w, 20.0)
+    let _ = w.set_token("rectangle1")
+    let r = w.selected_index() ?? 0u64
+    let x0 = w.tokens[r].x
+    let y0 = w.tokens[r].y
+    let p0 = w.tokens[r].points[0].x
+    key_down(mut w, 38u32)
+    w.edit_mode = true
+    let cam_x0 = w.cam_x
+    let cam_y0 = w.cam_y
+    let _ = tick(mut w, 40.0)
+    assert w.tokens[r].x == x0 && w.tokens[r].y == y0
+    assert w.cam_x == cam_x0 && w.cam_y == cam_y0
+    pan_camera(mut w, 10.0, -5.0)
+    assert w.cam_x == cam_x0 + 10.0 && w.cam_y == cam_y0 - 5.0
+    assert edit_move_selected(mut w, 5.0, -3.0) == 1u32
+    assert w.tokens[r].x == x0 + 5.0 && w.tokens[r].y == y0 - 3.0
+    assert w.tokens[r].points[0].x == p0 + 5.0
+    center_camera(mut w)
+    assert w.cam_x == (w.w / (2.0 * w.scale)) - w.tokens[r].x
+    // wire points also translate
+    let wr = new_wire("wmove", 0.0, 0.0)
+    wire_load(mut wr, Pt { x: 10.0, y: 20.0 })
+    w.tokens.push(move wr)
+    let _ = w.set_token("wmove")
+    assert edit_move_selected(mut w, -2.0, 4.0) == 1u32
+    let wi = w.selected_index() ?? 0u64
+    assert w.tokens[wi].x == -2.0 && w.tokens[wi].y == 4.0
+    assert w.tokens[wi].points[0].x == 8.0 && w.tokens[wi].points[0].y == 24.0
+}
+
 test "debug mode emits grid coordinate labels" {
     let w = new_world("rectangles", 0.0)
     resize(mut w, 800.0, 600.0)

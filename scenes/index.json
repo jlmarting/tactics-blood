@@ -1,0 +1,7 @@
+{
+  "scenes": [
+    { "id": "general", "name": "General (213 tokens)", "file": "scenes/general.json" },
+    { "id": "rectangles", "name": "Rectángulos", "file": "scenes/rectangles.json" },
+    { "id": "ejemplo", "name": "Ejemplo (todos los tipos)", "file": "scenes/ejemplo.json" }
+  ]
+}

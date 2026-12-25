@@ -159,6 +159,64 @@ pub fn c_set_effect(handle: u64, effect: u32) {
     })
 }
 
+@export("tactics_scene_new")
+pub fn c_scene_new(raw: [u8], now_ms: f64) -> u64 {
+    let text = std.text.from_utf8_lossy(raw)
+    match scene_world_from_json(text, now_ms) {
+        .Some(w) => match std.hot.try_box_new<World>(move w) {
+            .Ok(h) => h
+            .Err(_) => 0u64
+        }
+        .None => 0u64
+    }
+}
+
+@export("tactics_scene_json")
+pub fn c_scene_json(handle: u64, mut out: [u8]) -> i64 {
+    let data = std.hot.try_with_box_mut<World, str>(handle, |mut w: World| -> str {
+        scene_json_from_world(w)
+    })
+    match data {
+        .Some(s) => {
+            let bytes: Vec<u8> = std.bytes.of_str(s)
+            copy_min(bytes.view_of(), mut out)
+        }
+        .None => -1i64
+    }
+}
+
+@export("tactics_set_edit_mode")
+pub fn c_set_edit_mode(handle: u64, on: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        w.edit_mode = on != 0u32
+        true
+    })
+}
+
+@export("tactics_edit_move_selected")
+pub fn c_edit_move_selected(handle: u64, dx: f64, dy: f64) -> u32 {
+    let r = std.hot.try_with_box_mut<World, u32>(handle, |mut w: World| -> u32 {
+        edit_move_selected(mut w, dx, dy)
+    })
+    r ?? 0u32
+}
+
+@export("tactics_pan_camera")
+pub fn c_pan_camera(handle: u64, dx: f64, dy: f64) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        pan_camera(mut w, dx, dy)
+        true
+    })
+}
+
+@export("tactics_center_camera")
+pub fn c_center_camera(handle: u64) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        center_camera(mut w)
+        true
+    })
+}
+
 test "ABI new, snapshot, render and free" {
     let h = c_new(b"general", 0.0)
     assert h != 0u64

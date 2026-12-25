@@ -99,6 +99,18 @@ pub fn Token.get_rel_pos(t: Token, off_x: f64, off_y: f64, has_offset: bool) -> 
     rel_pos(t.x, t.y, off_x, off_y, has_offset)
 }
 
+/// Translates the token and its absolute points (wire/rectangle) by (dx, dy).
+pub fn translate_token(mut t: Token, dx: f64, dy: f64) {
+    t.x += dx
+    t.y += dy
+    let i: u64 = 0
+    while i < t.points.len() {
+        t.points[i].x += dx
+        t.points[i].y += dy
+        i += 1
+    }
+}
+
 pub fn Token.place_at(mut t: Token, x: f64, y: f64) {
     t.x = round_coord(x)
     t.y = round_coord(y)

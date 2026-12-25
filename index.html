@@ -53,6 +53,7 @@
                 <div id="control">
                     <ul>
                         <li><button id="stopAutomat" class="action-btn">Stop/Go</button></li>
+                        <li><button id="open-editor" class="action-btn" type="button">Editor de escenas</button></li>
                         <li>
                             <div class="control-group">
                                 <input type="checkbox" id="autoFPS"/><label for="autoFPS">Auto FPS</label>
@@ -107,6 +108,60 @@
                 </div>
             </div>
         </div>
+
+        <aside id="editor-panel" class="editor-panel" aria-label="Editor de escenarios">
+            <div class="editor-head">
+                <span class="panel-title">Editor de escenas</span>
+                <div class="editor-head-actions">
+                    <button id="editor-play" type="button" class="mini-btn">▶ Probar</button>
+                    <button id="editor-close" type="button" class="mini-btn" aria-label="Cerrar editor">✕</button>
+                </div>
+            </div>
+            <div class="editor-body">
+                <section class="ed-sec">
+                    <label for="editor-scene-list">Escenas</label>
+                    <select id="editor-scene-list"></select>
+                    <div class="ed-row">
+                        <button id="editor-load" type="button">Cargar</button>
+                        <button id="editor-new" type="button">Nueva</button>
+                        <button id="editor-import" type="button">Importar</button>
+                        <button id="editor-export" type="button">Exportar</button>
+                    </div>
+                    <input type="file" id="editor-file" accept=".json,application/json" hidden>
+                    <div class="ed-row">
+                        <button id="editor-undo" type="button">↶ Deshacer</button>
+                        <button id="editor-redo" type="button">↷ Rehacer</button>
+                        <button id="editor-duplicate" type="button">Duplicar</button>
+                        <button id="editor-delete" type="button">Eliminar</button>
+                    </div>
+                </section>
+                <section class="ed-sec">
+                    <label>Añadir token</label>
+                    <div class="ed-grid" id="editor-add">
+                        <button type="button" data-add="collider">Colisionador</button>
+                        <button type="button" data-add="shooter">Shooter</button>
+                        <button type="button" data-add="auto">Auto</button>
+                        <button type="button" data-add="image">Imagen</button>
+                        <button type="button" data-add="wire">Wire</button>
+                        <button type="button" data-add="rectangle">Rectángulo</button>
+                        <button type="button" data-add="text">Texto</button>
+                    </div>
+                </section>
+                <section class="ed-sec">
+                    <label>Objetos (<span id="editor-count">0</span>)</label>
+                    <div id="editor-objects" class="ed-objects"></div>
+                </section>
+                <section class="ed-sec">
+                    <label>Propiedades del token</label>
+                    <div id="editor-props"></div>
+                </section>
+                <section class="ed-sec">
+                    <label>Propiedades de la escena</label>
+                    <div id="editor-scene-props"></div>
+                </section>
+                <div id="editor-status" class="ed-status"></div>
+            </div>
+        </aside>
 
         <div id="touch-controls" class="touch-controls" aria-label="Controles táctiles">
             <div class="touch-dpad" role="group" aria-label="Movimiento">
