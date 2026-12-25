@@ -33,9 +33,12 @@ python3 -m http.server 8000
 # abrir http://127.0.0.1:8000/index.html
 ```
 
-Controles: flechas para mover/girar el token seleccionado, espacio para disparar, `N` para
-crear un polígono con los clics previos, `D` para borrar el trazado y `S` para la línea de
-demo. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, viewport,
+Controles de escritorio: flechas para mover/girar el token seleccionado, espacio para
+disparar, `N` para crear un polígono con los clics previos, `D` para borrar el trazado y `S`
+para la línea de demo. En **móvil/táctil** aparece un HUD superpuesto: cruceta (`▲ ◀ ▶ ▼`)
+abajo a la izquierda y botón `FUEGO` abajo a la derecha, con multi-touch (se puede avanzar y
+disparar a la vez), sin zoom ni scroll de página; el toque en el canvas añade vértices al
+editor. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, viewport,
 detección de colisión del token seleccionado, IDs/salud, modo debug (pico), zoom, efecto de
 bala y selección de token.
 

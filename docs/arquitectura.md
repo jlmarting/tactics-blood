@@ -113,6 +113,17 @@ node tests/wasm_smoke.mjs
 Resultado esperado: `ok: check`, `0 lint findings`, 50/50 tests, `ok wasm smoke ...`
 (general=213 tokens, 243 comandos de render en el estado inicial, rectangles=3).
 
+## Controles táctiles (host)
+
+El HUD `#touch-controls` (`index.html`) aparece con `@media (pointer: coarse), (max-width:
+900px)` y se oculta en escritorio ancho: cruceta `▲ ◀ ▶ ▼` y botón `FUEGO` con
+`touch-action: none`, safe-area y sin selección. `bindTouchControls()` en `web/tactics.js`
+usa Pointer Events por botón (`pointerdown/up/cancel/lostpointercapture`) con seguimiento de
+`pointerId` (multi-touch real) y reenvía los mismos códigos que el teclado
+(`37/38/39/40/32`) a `tactics_key_down/key_up`, sin ABI nueva ni cambios en Blood. El
+`pointerup` táctil sobre el canvas llama a `tactics_canvas_click` con umbral de movimiento y
+supresión del `click` sintético; el resize escucha `visualViewport` para la barra móvil.
+
 ## Publicación estática
 
 `tactics.wasm` está versionado en el repo (192 KB), junto con `.nojekyll`; todas las rutas
