@@ -121,6 +121,31 @@ priv fn emit_wire_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: 
             emit_line(mut recs, pa.x, pa.y, pb.x, pb.y, C_CYAN, 1.0)
         }
     }
+    emit_parts_draw(mut recs, t, cam_x, cam_y)
+}
+
+/// Pieces of a composite wireframe, drawn after the root in array order.
+priv fn emit_parts_draw(mut recs: std.bytes.Bytes, t: Token, cam_x: f64, cam_y: f64) {
+    let i: u64 = 0
+    while i < t.parts.len() {
+        let part = t.parts[i]
+        let pts = part_world_points(t, i)
+        let n = pts.len()
+        if n > 0 {
+            let count = if part.closed { n } else { n - 1u64 }
+            let e: u64 = 0
+            while e < count {
+                let next = if e + 1u64 >= n { 0u64 } else { e + 1u64 }
+                let a = pts[e]
+                let b = pts[next]
+                let pa = rel_pos(a.x, a.y, cam_x, cam_y, true)
+                let pb = rel_pos(b.x, b.y, cam_x, cam_y, true)
+                emit_line(mut recs, pa.x, pa.y, pb.x, pb.y, part.color, 1.0)
+                e += 1u64
+            }
+        }
+        i += 1u64
+    }
 }
 
 priv fn Pt.get_rel_pt(p: Pt, cam_x: f64, cam_y: f64) -> Pt {
@@ -351,6 +376,27 @@ test "render produces header, images, points and grid" {
         bits |= w.render_buf[scale_bytes + i].to_u64() << (i * 8u64)
     }
     assert std.f64.from_bits(bits) == 1.0
+}
+
+test "wire pieces add their edges to the display list" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(0.0, 0.0), Pt.new(40.0, 0.0), Pt.new(40.0, 20.0), Pt.new(0.0, 20.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(20.0, 10.0)
+        points: [Pt.new(-5.0, -5.0), Pt.new(5.0, -5.0), Pt.new(5.0, 5.0), Pt.new(-5.0, 5.0)]
+    })
+    w.tokens.push(t)
+    render_build(mut w)
+    let with_part = w.render_buf[0].to_u64() | (w.render_buf[1].to_u64() << 8u64) | (w.render_buf[2].to_u64() << 16u64) | (w.render_buf[3].to_u64() << 24u64)
+    let idx = find_token_index(w.tokens, "tank") ?? 0u64
+    w.tokens[idx].parts.clear()
+    render_build(mut w)
+    let without_part = w.render_buf[0].to_u64() | (w.render_buf[1].to_u64() << 8u64) | (w.render_buf[2].to_u64() << 16u64) | (w.render_buf[3].to_u64() << 24u64)
+    assert with_part == without_part + 4u64
 }
 
 test "snapshot reports counts and selected token" {
