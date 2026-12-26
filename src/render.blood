@@ -257,14 +257,9 @@ pub fn render_build(mut w: World) {
     let vcols = w.view_colliders
     let i: u64 = 0
     while i < w.tokens.len() {
-        // WireToken.draw restores its backup when disabled.
+        // WireToken.draw restores its backup when disabled (hull y piezas juntos).
         if w.tokens[i].kind is .Wire && !w.tokens[i].config_enabled {
-            if w.tokens[i].bk_valid {
-                w.tokens[i].x = w.tokens[i].bk_x
-                w.tokens[i].y = w.tokens[i].bk_y
-                w.tokens[i].rad = w.tokens[i].bk_rad
-                w.tokens[i].points = w.tokens[i].bk_points.clone()
-            }
+            let _ = wire_restore_backup(mut w.tokens[i])
             w.tokens[i].config_enabled = true
         }
         if !w.tokens[i].destroy {

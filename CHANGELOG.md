@@ -74,6 +74,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
+- Al rechazar un movimiento por colisión, el render restauraba el casco pero no las piezas (ni
+  `parts_angle`), así que el morro y la torreta seguían su camino. Ahora `wire_restore_backup`
+  es la única vía de rollback (usada por `wire_move`, `wire_move_with_collision` y el render) y
+  devuelve casco, piezas y giro acumulado juntos.
 - Las piezas ya no se despegan del casco al girar: `wire_apply_move` rotaba los vértices de un
   wire redondeándolos a entero en el sistema que gira, lo que deformaba el polígono y lo
   alejaba de su centro (hasta 35 px en 480 pasos); el pivote del morro quedaba fuera mientras

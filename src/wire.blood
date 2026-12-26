@@ -104,17 +104,24 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
     t.last_rad = t.rad
 }
 
+/// Restores the last valid pose captured before a move: hull, pieces and accumulated turn.
+/// Única fuente de verdad para el rollback: la usan `wire_move` y el render.
+pub fn wire_restore_backup(mut t: Token) -> bool {
+    if !t.bk_valid { return false }
+    t.x = t.bk_x
+    t.y = t.bk_y
+    t.rad = t.bk_rad
+    t.last_rad = t.bk_rad
+    t.points = t.bk_points.clone()
+    t.parts = t.bk_parts.clone()
+    t.parts_angle = t.bk_parts_angle
+    true
+}
+
 /// Port of `WireToken.move`: backup for the disabled-draw restore, then move + rotate points.
 pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
     if !t.config_enabled {
-        if t.bk_valid {
-            t.x = t.bk_x
-            t.y = t.bk_y
-            t.rad = t.bk_rad
-            t.points = t.bk_points.clone()
-            t.parts = t.bk_parts.clone()
-            t.parts_angle = t.bk_parts_angle
-        }
+        let _ = wire_restore_backup(mut t)
         t.config_enabled = true
         return MoveResult { x: t.x, y: t.y, dx: 0.0, dy: 0.0, rad: t.rad, displ: 0.0 }
     }
@@ -169,13 +176,6 @@ pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
 
 /// Collision-checked wire movement with rollback; returns collisions by blocker id.
 pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [ColliderRef]) -> (bool, Vec<str>) {
-    let old_x = t.x
-    let old_y = t.y
-    let old_rad = t.rad
-    let old_last = t.last_rad
-    let old_points = t.points.clone()
-    let old_parts = t.parts.clone()
-    let old_parts_angle = t.parts_angle
     let _ = wire_move(mut t, cmd, displ)
     let collisions: Vec<str> = []
     for b in blockers {
@@ -184,13 +184,8 @@ pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [Co
         }
     }
     if collisions.len() > 0 {
-        t.x = old_x
-        t.y = old_y
-        t.rad = old_rad
-        t.last_rad = old_last
-        t.points = old_points
-        t.parts = old_parts
-        t.parts_angle = old_parts_angle
+        // `wire_move` dejó el backup en la pose previa: hull y piezas vuelven juntos.
+        let _ = wire_restore_backup(mut t)
         return (false, collisions)
     }
     (true, collisions)

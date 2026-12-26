@@ -188,6 +188,11 @@ de 65 px en la dirección de `rad`.
 Host: `Q`/`E` giran la primera pieza `turret` del token seleccionado fuera del editor
 (±0,08 rad por pulsación); dentro del editor no se roban teclas de los campos de texto.
 
+Rollback: `wire_restore_backup` es la única fuente de verdad al rechazar un movimiento (casco,
+piezas y `parts_angle` juntos); la usan `wire_move`, `wire_move_with_collision` y el render cuando
+el wire queda deshabilitado por intersección. Antes el render restauraba sólo los vértices y las
+piezas se iban por su lado al chocar.
+
 Límite declarado en fase 1: la colisión de un wire usa sólo los puntos de la raíz — la
 torreta no bloquea ni recibe impactos como entidad. Vida/daño por pieza y autoapuntado son
 fases 2 y 3 de la propuesta (`20261226a-tokens-jerarquicos-wireframe`).
