@@ -58,6 +58,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Escenas JSON `scenes/{general,rectangles,ejemplo}.json` + manifiesto y guía
   `scenes/README.md`; 56 tests Blood y smoke WASM ampliado con roundtrip y edición.
 
+### Fixed
+
+- El editor de escenas recreaba el `World` en cada cambio (`tactics_scene_new`) y la cámara
+  volvía al centro por defecto (500, 500), sacando de vista el token editado. El host ahora
+  conserva el encuadre tras cada edición, importación y deshacer/rehacer.
+
 ### Fixed (respecto al original)
 
 - Excluido el propio colisionador de `getCollisions` para permitir movimiento y disparos.
