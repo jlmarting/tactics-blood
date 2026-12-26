@@ -37,15 +37,10 @@ priv fn rotate_pt(p: Pt, angle: f64) -> Pt {
     Pt { x: (c * p.x) - (s * p.y), y: (s * p.x) + (c * p.y) }
 }
 
-/// Root mapping: rotation around the token centre, the convention of `wire_apply_move`.
-priv fn root_map(t: Token, p: Pt) -> Pt {
-    let r = rotate_pt(Pt { x: p.x - t.x, y: p.y - t.y }, t.rad)
-    Pt { x: t.x + r.x, y: t.y + r.y }
-}
-
 /// Maps a point of the parent's coordinate system to world coordinates.
+/// Pivots of root-level pieces are kept in world coordinates (they move with the points).
 priv fn parent_map(t: Token, parent: i64, p: Pt, depth: u64) -> Pt {
-    if parent < 0i64 { return root_map(t, p) }
+    if parent < 0i64 { return p }
     let f = frame_at(t, parent.to_u64(), depth + 1u64)
     let r = rotate_pt(p, f.angle)
     Pt { x: f.x + r.x, y: f.y + r.y }
@@ -57,7 +52,7 @@ priv fn frame_at(t: Token, i: u64, depth: u64) -> Frame {
     }
     let p = t.parts[i]
     let parent_angle = if p.parent < 0i64 {
-        t.rad
+        t.parts_angle
     } else {
         frame_at(t, p.parent.to_u64(), depth + 1u64).angle
     }
@@ -173,6 +168,14 @@ pub fn part_muzzle(t: Token, i: u64) -> Option<Frame> {
     .Some(Frame { x: f.x + r.x, y: f.y + r.y, angle: f.angle })
 }
 
+/// Distancia entre el punto de anclaje de una pieza y otro punto del mundo.
+priv fn piece_distance(t: Token, i: u64, p: Pt) -> f64 {
+    let w = part_world_points(t, i)[0]
+    let dx = w.x - p.x
+    let dy = w.y - p.y
+    std.f64.sqrt((dx * dx) + (dy * dy))
+}
+
 priv fn near(a: f64, b: f64) -> bool {
     std.f64.abs(a - b) < 1.0e-9
 }
@@ -191,20 +194,21 @@ test "piece without rotation maps to the pivot" {
     assert near(w[1].x, 110.0) && near(w[1].y, 100.0)
 }
 
-test "root rotation orbits the piece pivot around the centre" {
+test "turning the chassis keeps the pivot at the same distance from the centre" {
     let t = new_wire("tank", 50.0, 50.0)
-    t.rad = PI / 2.0
     t.parts.push(Part {
         name: "turret"
         parent: -1i64
         pivot: Pt.new(100.0, 100.0)
         points: [Pt.new(0.0, 0.0)]
     })
-    let f = part_frame(t, 0u64)
-    assert near(f.x, 0.0) && near(f.y, 100.0)
-    assert near(f.angle, PI / 2.0)
-    let w = part_world_points(t, 0u64)
-    assert near(w[0].x, f.x) && near(w[0].y, f.y)
+    let centre = Pt.new(50.0, 50.0)
+    let d0 = piece_distance(t, 0u64, centre)
+    let _ = wire_move(mut t, CMD_LEFT, 0.0)
+    let d1 = piece_distance(t, 0u64, centre)
+    assert near(d0, 70.71067811865476)
+    assert near(d0, d1)
+    assert t.parts_angle != 0.0
 }
 
 test "rotating a piece leaves the root untouched" {
@@ -275,4 +279,59 @@ test "muzzle composes the piece angle" {
     let _ = part_rotate(mut t, "turret", PI / 2.0)
     let g = part_muzzle(t, 0u64).unwrap_or(far)
     assert near(g.x, 100.0) && near(g.y, 120.0) && near(g.angle, PI / 2.0)
+}
+
+test "moving the chassis carries the turret pivot with it" {
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(80.0, 80.0), Pt.new(120.0, 120.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(0.0, 0.0)]
+    })
+    let before = part_world_points(t, 0u64)
+    let res = wire_move(mut t, CMD_UP, 10.0)
+    let after = part_world_points(t, 0u64)
+    assert near(after[0].x - before[0].x, res.x - 100.0)
+    assert near(after[0].y - before[0].y, res.y - 100.0)
+    assert near(t.parts[0].pivot.x, after[0].x)
+}
+
+test "the piece stays rigidly mounted when the chassis turns" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(50.0, 0.0), Pt.new(-50.0, 0.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(10.0, 0.0)
+        points: [Pt.new(0.0, 0.0), Pt.new(5.0, 0.0)]
+    })
+    let d0 = piece_distance(t, 0u64, t.points[0])
+    let _ = wire_move(mut t, CMD_LEFT, 0.0)
+    let d1 = piece_distance(t, 0u64, t.points[0])
+    assert near(d0, 40.0)
+    assert near(d0, d1)
+}
+
+test "turning the turret keeps it anchored on the chassis" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(50.0, 0.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(10.0, 0.0)
+        points: [Pt.new(0.0, 0.0)]
+    })
+    let _ = part_rotate(mut t, "turret", PI / 2.0)
+    let f = part_frame(t, 0u64)
+    assert near(f.x, 10.0) && near(f.y, 0.0)
+}
+
+test "duplicating a token translates the piece pivots" {
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(90.0, 90.0)]
+    t.parts.push(Part { name: "turret", parent: -1i64, pivot: Pt.new(100.0, 100.0), points: [] })
+    translate_token(mut t, 30.0, 30.0)
+    assert near(t.parts[0].pivot.x, 130.0) && near(t.parts[0].pivot.y, 130.0)
 }

@@ -68,12 +68,16 @@ pub struct Token {
     pub points: Vec<Pt> = []
     /// Composite wireframe pieces (phase 1 of hierarchical tokens); empty for plain tokens.
     pub parts: Vec<Part> = []
+    /// Accumulated rotation applied to the root points (pieces turn with the chassis).
+    pub parts_angle: f64 = 0.0
     pub last_rad: f64 = 0.0
     pub bk_valid: bool = false
     pub bk_x: f64 = 0.0
     pub bk_y: f64 = 0.0
     pub bk_rad: f64 = 0.0
     pub bk_points: Vec<Pt> = []
+    pub bk_parts: Vec<Part> = []
+    pub bk_parts_angle: f64 = 0.0
     // shooter
     pub reloading: bool = false
     pub shot_time_ms: f64 = 0.0
@@ -110,6 +114,14 @@ pub fn translate_token(mut t: Token, dx: f64, dy: f64) {
         t.points[i].x += dx
         t.points[i].y += dy
         i += 1
+    }
+    let k: u64 = 0
+    while k < t.parts.len() {
+        if t.parts[k].parent < 0i64 {
+            t.parts[k].pivot.x += dx
+            t.parts[k].pivot.y += dy
+        }
+        k += 1
     }
 }
 

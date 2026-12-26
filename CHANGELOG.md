@@ -13,7 +13,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   `20261226a-tokens-jerarquicos-wireframe`): `Token.parts` con `Part` (`name`, `parent`,
   `pivot`, `rot`, `points` locales, `color`, `control`, `muzzle`, `health` reservado),
   transform compuesto `W_part(p) = W_padre(pivot + R(rot)·p)`, validación de árbol (orden
-  topológico, nombres únicos, profundidad 4) y `src/part.blood` con 6 tests.
+  topológico, nombres únicos, profundidad 4) y `src/part.blood`. Los pivotes de primer nivel
+  viven en coordenadas de mundo y acompañan al chasis al moverse y girar (`wire_apply_move`,
+  `translate_token`, `parts_angle`), y al exportar el JSON la rotación acumulada se hornea en
+  el `rot` de esas piezas.
 - Render de piezas en la display list (mismas `OP_LINE`, sin cambiar el formato) y
   `parts` + `bullet_count` en el JSON de escena (`src/scene_doc.blood`).
 - Disparo desde la boca de una pieza: un `wire` con `muzzle` dispara desde ahí y hereda el
@@ -22,7 +25,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Host: `Q`/`E` giran la torreta del token seleccionado; sección **Piezas** en el editor con
   alta/baja, padre, pivote, giro, color, control, boca y puntos, y resaltado de la pieza en
   el canvas.
-- Escena `scenes/tanque.json` (chasis + torreta + cañón) y 14 tests Blood nuevos (70 en
+- Escena `scenes/tanque.json` (chasis + torreta + cañón) y 19 tests Blood nuevos (75 en
   total) con smoke WASM ampliado.
 
 - Núcleo Blood completo del motor táctico: puntos, cursor, vectores, intersecciones,

@@ -515,6 +515,12 @@ function duplicateEditorToken() {
   copy.x = (copy.x || 0) + 30
   copy.y = (copy.y || 0) + 30
   if (Array.isArray(copy.points)) copy.points = copy.points.map((p) => ({ x: p.x + 30, y: p.y + 30 }))
+  // Los pivotes de primer nivel están en coordenadas de mundo: se desplazan con el token.
+  if (Array.isArray(copy.parts)) {
+    copy.parts = copy.parts.map((p) => (p.parent
+      ? p
+      : { ...p, pivot: { x: (p.pivot?.x || 0) + 30, y: (p.pivot?.y || 0) + 30 } }))
+  }
   editor.selectedId = copy.id
   commitEditor((m) => { m.tokens.push(copy); m.selected = copy.id }, 'Duplicado ' + t.id + ' → ' + copy.id)
 }

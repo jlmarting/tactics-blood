@@ -363,11 +363,14 @@ pub fn scene_doc_from_world(w: World) -> SceneDoc {
                 let muzzle_doc: Option<ScenePtDoc> = if p.has_muzzle {
                     Option.Some(ScenePtDoc { x: p.muzzle.x, y: p.muzzle.y })
                 } else { Option.None }
+                // La rotación acumulada del chasis se hornea en las piezas de primer nivel:
+                // el JSON siempre describe la pose actual con `parts_angle = 0`.
+                let baked = if p.parent < 0i64 { p.rot + t.parts_angle } else { p.rot }
                 part_docs.push(PartDoc {
                     name: p.name.clone()
                     parent: parent_name
                     pivot: ScenePtDoc { x: p.pivot.x, y: p.pivot.y }
-                    rot: p.rot
+                    rot: baked
                     points: ppt
                     closed: p.closed
                     color: .Some(color_to_hex(p.color))
@@ -606,4 +609,33 @@ test "scene JSON rejects invalid piece parents" {
   "parts":[{"name":"turret","points":[]},{"name":"turret","points":[]}]}]}
 """
     assert scene_world_from_json(dup, 0.0).is_none()
+}
+
+test "scene JSON keeps pieces mounted after the chassis turns" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(60.0, 100.0), Pt.new(140.0, 100.0), Pt.new(140.0, 140.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(0.0, 0.0), Pt.new(20.0, 0.0)]
+        control: PART_CONTROL_TURRET
+    })
+    let _ = wire_move(mut t, CMD_LEFT, 0.0)
+    let _ = wire_move(mut t, CMD_UP, 10.0)
+    let before = part_world_points(t, 0u64)
+    w.tokens.push(t)
+    let round = scene_json_from_world(w)
+    let w2 = scene_world_from_json(round, 0.0) ?? blank_world(0.0)
+    let i = find_token_index(w2.tokens, "tank") ?? 99u64
+    assert i < w2.tokens.len()
+    let after = part_world_points(w2.tokens[i], 0u64)
+    assert after.len() == 2u64
+    let dx = std.f64.abs(after[0].x - before[0].x)
+    let dy = std.f64.abs(after[0].y - before[0].y)
+    assert dx < 1.0e-9 && dy < 1.0e-9
+    let ex = std.f64.abs(after[1].x - before[1].x)
+    let ey = std.f64.abs(after[1].y - before[1].y)
+    assert ex < 1.0e-9 && ey < 1.0e-9
 }

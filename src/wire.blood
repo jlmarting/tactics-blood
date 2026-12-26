@@ -83,6 +83,21 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
         t.points[i].y = ty
         i += 1
     }
+    // Las piezas de primer nivel viven en el mismo sistema que los puntos: giran y se
+    // trasladan con el chasis, igual que los vértices.
+    let k: u64 = 0
+    while k < t.parts.len() {
+        if t.parts[k].parent < 0i64 {
+            let vx = t.parts[k].pivot.x
+            let vy = t.parts[k].pivot.y
+            let rx = round_coord(vx - t.x)
+            let ry = round_coord(vy - t.y)
+            t.parts[k].pivot.x = t.x + (c * rx) - (s * ry) + res.dx
+            t.parts[k].pivot.y = t.y + (s * rx) + (c * ry) + res.dy
+        }
+        k += 1
+    }
+    t.parts_angle += rad_delta
     t.last_rad = t.rad
 }
 
@@ -94,6 +109,8 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
             t.y = t.bk_y
             t.rad = t.bk_rad
             t.points = t.bk_points.clone()
+            t.parts = t.bk_parts.clone()
+            t.parts_angle = t.bk_parts_angle
         }
         t.config_enabled = true
         return MoveResult { x: t.x, y: t.y, dx: 0.0, dy: 0.0, rad: t.rad, displ: 0.0 }
@@ -103,6 +120,8 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
     t.bk_y = t.y
     t.bk_rad = t.rad
     t.bk_points = t.points.clone()
+    t.bk_parts = t.parts.clone()
+    t.bk_parts_angle = t.parts_angle
     let res = cursor_move(t.x, t.y, t.rad, t.grad, displ, cmd)
     wire_apply_move(mut t, res)
     res
@@ -152,6 +171,8 @@ pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [Co
     let old_rad = t.rad
     let old_last = t.last_rad
     let old_points = t.points.clone()
+    let old_parts = t.parts.clone()
+    let old_parts_angle = t.parts_angle
     let _ = wire_move(mut t, cmd, displ)
     let collisions: Vec<str> = []
     for b in blockers {
@@ -165,6 +186,8 @@ pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [Co
         t.rad = old_rad
         t.last_rad = old_last
         t.points = old_points
+        t.parts = old_parts
+        t.parts_angle = old_parts_angle
         return (false, collisions)
     }
     (true, collisions)
