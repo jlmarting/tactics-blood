@@ -33,8 +33,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   (clic + `n`) queda detrás de ella. Apagada, el clic del ratón apunta.
 - Host: sección **Piezas** en el editor con alta/baja, padre, pivote, giro, color, control,
   boca y puntos, y resaltado de la pieza en el canvas.
-- Escena `scenes/tanque.json` (chasis + torreta + cañón) y 19 tests Blood nuevos (75 en
+- Escena `scenes/tanque.json` (casco + morro + torreta + cañón) y 24 tests Blood nuevos (83 en
   total) con smoke WASM ampliado.
+- `turn_deg` en el JSON de wire (grados de giro por tick, 10 por defecto): el tanque usa 1,2
+  (≈68 °/s) para un giro pesado, y su silueta pasa a casco rectangular con **morro** en el
+  frente y torreta centrada, de modo que se distingue el frente de la popa.
 
 - Núcleo Blood completo del motor táctico: puntos, cursor, vectores, intersecciones,
   colisiones con sub-colisionador y rollback, wires, rectángulos, shooter con recarga de

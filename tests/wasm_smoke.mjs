@@ -242,14 +242,17 @@ e.tactics_resize(hTank, 800, 600)
 assert(e.tactics_tick(hTank, 20) === 1, 'tanque tick')
 const tankScene = JSON.parse(sceneJson(hTank))
 const tankDoc = tankScene.tokens.find((t) => t.id === 'tank')
-assert(tankDoc.parts.length === 2, 'tanque parts 2, got ' + tankDoc.parts.length)
-assert(tankDoc.parts[1].parent === 'turret', 'barrel parent turret')
-assert(tankDoc.parts[0].control === 'turret', 'turret control')
-assert(tankDoc.parts[1].muzzle && tankDoc.parts[1].muzzle.x === 70, 'barrel muzzle')
+const partByName = (parts, name) => parts.find((p) => p.name === name)
+const turretOf = (parts) => partByName(parts, 'turret')
+assert(tankDoc.parts.length === 3, 'tanque parts 3, got ' + tankDoc.parts.length)
+assert(partByName(tankDoc.parts, 'barrel').parent === 'turret', 'barrel parent turret')
+assert(turretOf(tankDoc.parts).control === 'turret', 'turret control')
+assert(partByName(tankDoc.parts, 'morro').parent === null, 'nose hangs from the hull')
+assert(partByName(tankDoc.parts, 'barrel').muzzle.x === 70, 'barrel muzzle')
 const rootBefore = JSON.stringify(tankDoc.points)
 assert(withBytes('tank', (p, len) => e.tactics_part_rotate(hTank, p, len, 0.5)) === 1, 'part rotate')
 const rotated = JSON.parse(sceneJson(hTank)).tokens.find((t) => t.id === 'tank')
-assert(Math.abs(rotated.parts[0].rot - 0.5) < 1e-9, 'turret rot 0.5, got ' + rotated.parts[0].rot)
+assert(Math.abs(turretOf(rotated.parts).rot - 0.5) < 1e-9, 'turret rot 0.5, got ' + turretOf(rotated.parts).rot)
 assert(JSON.stringify(rotated.points) === rootBefore, 'chassis points unchanged by turret rotation')
 assert(withBytes('ghost', (p, len) => e.tactics_part_rotate(hTank, p, len, 0.1)) === 0, 'part rotate unknown token')
 const tankBeforeFire = snapshot(hTank).totalTokens
@@ -271,14 +274,14 @@ const turretTarget = 200 - camAim.camX
 e.tactics_aim(hAim, turretTarget, 300 - camAim.camY + 200, 1)
 e.tactics_tick(hAim, 40)
 e.tactics_tick(hAim, 60)
-const aimedOnce = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+const aimedOnce = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
 assert(Math.abs(aimedOnce) > 0, 'aim turns the turret, got ' + aimedOnce)
 for (let i = 0; i < 60; i++) e.tactics_tick(hAim, 60 + i)
-const aimed = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+const aimed = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
 e.tactics_aim(hAim, 0, 0, 0)
-const beforeStop = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+const beforeStop = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
 e.tactics_tick(hAim, 200)
-const afterStop = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+const afterStop = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
 assert(Math.abs(afterStop - beforeStop) < 1e-9, 'aim stops on release')
 assert(aimed >= aimedOnce, 'aim keeps turning the same way')
 // Puerta de «Crear wires»: apagada, el clic no añade vértices.

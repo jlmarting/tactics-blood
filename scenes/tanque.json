@@ -23,19 +23,19 @@
       "points": [
         {
           "x": 300,
-          "y": 260
+          "y": 258
         },
         {
           "x": 500,
-          "y": 260
+          "y": 258
         },
         {
-          "x": 510,
-          "y": 340
+          "x": 500,
+          "y": 342
         },
         {
-          "x": 290,
-          "y": 340
+          "x": 300,
+          "y": 342
         }
       ],
       "closed": true,
@@ -46,6 +46,35 @@
       "view_name": false,
       "bullet_count": 50,
       "parts": [
+        {
+          "name": "morro",
+          "parent": null,
+          "pivot": {
+            "x": 500,
+            "y": 300
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -42
+            },
+            {
+              "x": 26,
+              "y": -26
+            },
+            {
+              "x": 26,
+              "y": 26
+            },
+            {
+              "x": 0,
+              "y": 42
+            }
+          ],
+          "closed": true,
+          "color": "lime"
+        },
         {
           "name": "turret",
           "parent": null,
@@ -113,7 +142,8 @@
             "y": 0
           }
         }
-      ]
+      ],
+      "turn_deg": 1.2
     },
     {
       "kind": "collider",
