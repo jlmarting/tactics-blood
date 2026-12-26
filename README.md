@@ -21,7 +21,7 @@ El módulo `tactics.wasm` (192 KB) ya está versionado en el repo. Para regenera
 
 ```sh
 blood load .
-blood test                      # 50 tests nativos
+blood test                      # 70 tests nativos
 blood build tactics-blood --emit cdylib --target wasm32-unknown-unknown -o tactics.wasm
 node tests/wasm_smoke.mjs       # smoke del módulo WASM en Node
 ```
@@ -40,12 +40,16 @@ abajo a la izquierda y botón `FUEGO` abajo a la derecha, con multi-touch (se pu
 disparar a la vez), sin zoom ni scroll de página; el toque en el canvas añade vértices al
 editor. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, viewport,
 detección de colisión del token seleccionado, IDs/salud, modo debug (pico), zoom, efecto de
-bala y selección de token.
+bala y selección de token. Con un token de piezas seleccionado, `Q`/`E` giran su torreta
+sin mover el chasis.
 
 ## Editor de escenarios
 
 Desde el panel **Controles → «Editor de escenas»** (pensado para escritorio) se abre el editor:
 
+- **Piezas:** los tokens `wire` tienen una sección **Piezas** para crear wireframes
+  jerárquicos (chasis + torreta): nombre, padre, pivote, giro, color, control
+  (`turret` responde a `Q`/`E`), boca de disparo y puntos. La escena `tanque` es el ejemplo.
 - **Escenas:** selector (`scenes/index.json`), `Nueva`, `Cargar`, `Importar JSON` (archivo
   local), `Exportar JSON` (descarga) y `?scene=<id>` en la URL para abrir una escena del
   manifiesto al arrancar.

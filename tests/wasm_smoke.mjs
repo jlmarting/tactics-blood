@@ -94,7 +94,7 @@ function render(h) {
   return { n, cmdCount, scale, opCounts, images, texts }
 }
 
-assert(e.tactics_abi_version() === 1, 'abi version')
+assert(e.tactics_abi_version() === 2, 'abi version')
 assert(e.tactics_tick(123n, 0) === -1, 'invalid handle tick')
 assert(Number(e.tactics_snapshot(123n, scratch, scratchCap)) === -1, 'invalid handle snapshot')
 
@@ -230,8 +230,36 @@ const sGen = snapshot(hGen)
 assert(sGen.totalTokens === 213 && sGen.selectedId === 'one', 'general json loads 213 tokens')
 assert(e.tactics_free(hGen) === 1, 'free general json')
 
+
+// Escena del tanque: piezas jerárquicas, giro por ABI y disparo desde la boca.
+const tankText = readFileSync(join(root, 'scenes/tanque.json'), 'utf8')
+const hTank = withBytes(tankText, (p, len) => e.tactics_scene_new(p, len, 0))
+assert(hTank !== 0n, 'tanque handle')
+e.tactics_resize(hTank, 800, 600)
+assert(e.tactics_tick(hTank, 20) === 1, 'tanque tick')
+const tankScene = JSON.parse(sceneJson(hTank))
+const tankDoc = tankScene.tokens.find((t) => t.id === 'tank')
+assert(tankDoc.parts.length === 2, 'tanque parts 2, got ' + tankDoc.parts.length)
+assert(tankDoc.parts[1].parent === 'turret', 'barrel parent turret')
+assert(tankDoc.parts[0].control === 'turret', 'turret control')
+assert(tankDoc.parts[1].muzzle && tankDoc.parts[1].muzzle.x === 70, 'barrel muzzle')
+const rootBefore = JSON.stringify(tankDoc.points)
+assert(withBytes('tank', (p, len) => e.tactics_part_rotate(hTank, p, len, 0.5)) === 1, 'part rotate')
+const rotated = JSON.parse(sceneJson(hTank)).tokens.find((t) => t.id === 'tank')
+assert(Math.abs(rotated.parts[0].rot - 0.5) < 1e-9, 'turret rot 0.5, got ' + rotated.parts[0].rot)
+assert(JSON.stringify(rotated.points) === rootBefore, 'chassis points unchanged by turret rotation')
+assert(withBytes('ghost', (p, len) => e.tactics_part_rotate(hTank, p, len, 0.1)) === 0, 'part rotate unknown token')
+const tankBeforeFire = snapshot(hTank).totalTokens
+e.tactics_key_down(hTank, 32)
+assert(e.tactics_tick(hTank, 40) === 1, 'tanque fire tick')
+assert(e.tactics_tick(hTank, 60) === 1, 'tanque tick after fire')
+const tankAfterFire = snapshot(hTank).totalTokens
+assert(tankAfterFire === tankBeforeFire + 1, 'tanque fires a bullet, got ' + tankAfterFire)
+e.tactics_key_up(hTank, 32)
+assert(e.tactics_free(hTank) === 1, 'free tanque')
+
 assert(e.tactics_free(h) === 1, 'free h')
 assert(e.tactics_free(h) === 0, 'double free returns 0')
 e.blood_free(scratch, scratchCap)
 
-console.log('ok wasm smoke: general=213 tokens, render commands=' + r0.cmdCount + ', rect=3, scenes/editor ok')
+console.log('ok wasm smoke: general=213 tokens, render commands=' + r0.cmdCount + ', rect=3, tanque=piezas, scenes/editor ok')

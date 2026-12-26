@@ -9,6 +9,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Added
 
+- Tokens compuestos por wireframes jerárquicos (fase 1 de la propuesta
+  `20261226a-tokens-jerarquicos-wireframe`): `Token.parts` con `Part` (`name`, `parent`,
+  `pivot`, `rot`, `points` locales, `color`, `control`, `muzzle`, `health` reservado),
+  transform compuesto `W_part(p) = W_padre(pivot + R(rot)·p)`, validación de árbol (orden
+  topológico, nombres únicos, profundidad 4) y `src/part.blood` con 6 tests.
+- Render de piezas en la display list (mismas `OP_LINE`, sin cambiar el formato) y
+  `parts` + `bullet_count` en el JSON de escena (`src/scene_doc.blood`).
+- Disparo desde la boca de una pieza: un `wire` con `muzzle` dispara desde ahí y hereda el
+  ángulo de la pieza; sin boca se mantiene el offset de 65 px.
+- ABI `tactics_part_rotate(handle, id, delta)` y `TACTICS_ABI_VERSION` a 2.
+- Host: `Q`/`E` giran la torreta del token seleccionado; sección **Piezas** en el editor con
+  alta/baja, padre, pivote, giro, color, control, boca y puntos, y resaltado de la pieza en
+  el canvas.
+- Escena `scenes/tanque.json` (chasis + torreta + cañón) y 14 tests Blood nuevos (70 en
+  total) con smoke WASM ampliado.
+
 - Núcleo Blood completo del motor táctico: puntos, cursor, vectores, intersecciones,
   colisiones con sub-colisionador y rollback, wires, rectángulos, shooter con recarga de
   90 ms, autos con plan, proyectiles, efectos (`RND`, `damage`, `spin`, `displace`, `split`,
