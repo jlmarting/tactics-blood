@@ -178,8 +178,11 @@ pub fn wire_bound_radius(t: Token) -> f64 {
     c.2
 }
 
+/// Holgura del prefiltro: absorbe la tangencia exacta sin abrir falsos positivos relevantes.
+pub const BOUND_MARGIN: f64 = 0.001
+
 /// Centro y radio del círculo envolvente: caché si está, medida si no (nunca media caché).
-priv fn bound_circle(t: Token) -> (f64, f64, f64) {
+pub fn bound_circle(t: Token) -> (f64, f64, f64) {
     if t.bound_r > 0.0 { return (t.bound_x, t.bound_y, t.bound_r) }
     let c = new_wire("", 0.0, 0.0)
     c.points = t.points.clone()
@@ -218,7 +221,7 @@ pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
 pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
     if !t.config_enabled || !c.enabled || !t.solid { return false }
     let bc = bound_circle(t)
-    let rr = bc.2 + c.radius
+    let rr = (bc.2 + c.radius) + BOUND_MARGIN
     let dx = bc.0 - c.x
     let dy = bc.1 - c.y
     if (dx * dx) + (dy * dy) > rr * rr { return false }
@@ -316,7 +319,7 @@ pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
     // Descarte rápido: si los círculos envolventes no se tocan, no hay colisión posible.
     let ca = bound_circle(a)
     let cb = bound_circle(b)
-    let rr = ca.2 + cb.2
+    let rr = (ca.2 + cb.2) + BOUND_MARGIN
     let dx = ca.0 - cb.0
     let dy = ca.1 - cb.1
     if (dx * dx) + (dy * dy) > rr * rr { return false }
@@ -337,7 +340,7 @@ pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
     if !a.solid || !b.solid { return result }
     let ca = bound_circle(a)
     let cb = bound_circle(b)
-    let rr = ca.2 + cb.2
+    let rr = (ca.2 + cb.2) + BOUND_MARGIN
     let dx = ca.0 - cb.0
     let dy = ca.1 - cb.1
     if (dx * dx) + (dy * dy) > rr * rr { return result }
@@ -515,3 +518,19 @@ priv fn bound_covers(t: Token) -> bool {
     true
 }
 
+
+test "touching shapes are not discarded by the bound prefilter" {
+    // dos cajas que se tocan esquina con esquina: el cálculo fino dice «colisión»,
+    // el prefiltro no puede descartarla por redondeo de la raíz
+    let a = new_wire("a", 0.0, 0.0)
+    a.points = [Pt.new(-3.0, -4.0), Pt.new(3.0, -4.0), Pt.new(3.0, 4.0), Pt.new(-3.0, 4.0)]
+    let b = new_wire("b", 9.0, 12.0)
+    b.points = [Pt.new(3.0, 4.0), Pt.new(15.0, 4.0), Pt.new(15.0, 20.0), Pt.new(3.0, 20.0)]
+    wire_refresh_bound(mut a)
+    wire_refresh_bound(mut b)
+    assert wire_shapes_overlap(a, b)
+    // y sigue descartando lo que está lejos
+    let c = new_wire("c", 500.0, 500.0)
+    c.points = [Pt.new(490.0, 490.0), Pt.new(510.0, 490.0), Pt.new(510.0, 510.0)]
+    assert !wire_shapes_overlap(a, c)
+}

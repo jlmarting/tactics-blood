@@ -299,6 +299,7 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
                 t.rad = rad
                 t.last_rad = rad
                 if rad != 0.0 { t.points = rotated_rect_points(x, y, w, h, rad) }
+                wire_refresh_bound(mut t)
                 t.selectable = selectable
                 t.view_name = view_name
                 world.tokens.push(move t)

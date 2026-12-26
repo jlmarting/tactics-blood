@@ -230,8 +230,10 @@ priv fn phase_frac(phase: f64) -> f64 {
 /// Forma de colisión de un wire: círculo envolvente (prefiltro) + aristas de casco y piezas,
 /// dibujados como trazos discontinuos animados.
 priv fn emit_wire_collision_draw(mut recs: std.bytes.Bytes, t: Token, cam_x: f64, cam_y: f64, phase: f64) {
-    let c = rel_pos(t.bound_x, t.bound_y, cam_x, cam_y, true)
-    emit_dashed_circle(mut recs, c.x, c.y, wire_bound_radius(t), C_MAGENTA, 2.0, phase)
+    // centro y radio del mismo círculo (caché o medida), nunca uno de cada
+    let bc = bound_circle(t)
+    let c = rel_pos(bc.0, bc.1, cam_x, cam_y, true)
+    emit_dashed_circle(mut recs, c.x, c.y, bc.2, C_MAGENTA, 2.0, phase)
     for v in wire_shape_vectors(t) {
         let pa = v.a.get_rel_pt(cam_x, cam_y)
         let pb = v.b.get_rel_pt(cam_x, cam_y)

@@ -201,11 +201,14 @@ coordenadas de mundo, y es lo que usan `wire_intersections` (wire contra wire) y
 nada: una pieza que sobresale del casco detiene el token igual que un vértice del casco.
 
 **Descarte rápido por círculo.** Cada wire expone un círculo con **centro en la forma**
-(`bound_x`/`bound_y`, centro de la caja del casco y sus piezas) y radio `bound_r` (distancia máxima desde
+(`bound_x`/`bound_y`, centro de la caja del casco y sus piezas) y radio `bound_r` =
+**semidiagonal de esa caja** (no la distancia al vértice más lejano: el círculo de la caja
+cubre igual y es más barato de calcular) (distancia máxima desde
 `(x,y)` a cualquier vértice del casco o de sus piezas), cacheada en `Token.bound_r` y refrescada
 en cada punto que cambia la geometría (`wire_apply_move`, `wire_restore_backup`,
 `translate_token`, `part_rotate` y la carga de escena). Las tres comprobaciones salen antes del
-cálculo fino si `distancia² > (r1 + r2)²`: el círculo es sólo un prefiltro, nunca cambia el
+cálculo fino si `distancia² > (r1 + r2 + BOUND_MARGIN)²` — la holgura de 0,001 evita que el
+redondeo de la raíz descarte un toque exacto: el círculo es sólo un prefiltro, nunca cambia el
 resultado. Se centra en la forma, no en `(x,y)`, porque hay wires autorizados con el token en el
 origen y los vértices lejos: con el centro en `(x,y)` el círculo salía enorme y el prefiltro no
 descartaba nada.

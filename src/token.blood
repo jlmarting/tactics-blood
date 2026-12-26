@@ -281,6 +281,7 @@ pub fn new_rectangle(id: str, x: f64, y: f64, w: f64, h: f64) -> Token {
     t.points.push(Pt { x: x + w / 2.0, y: y - h / 2.0 })
     t.points.push(Pt { x: x - w / 2.0, y: y - h / 2.0 })
     t.points.push(Pt { x: x - w / 2.0, y: y + h / 2.0 })
+    wire_refresh_bound(mut t)
     t
 }
 

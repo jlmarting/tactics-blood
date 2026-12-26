@@ -14,6 +14,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   vector (`std.mem.replace` sobre el índice en vez de `try_remove` + `insert_token`, que era
   O(n²)). Banco con 200 bots: **1.336 → 2,0 ms por tick**; la escena `aldea-200` (216 tokens)
   pasa de 1 a **60 fps**.
+- El prefiltro por círculo lleva holgura `BOUND_MARGIN` (0,001) para no descartar una tangencia
+  exacta, y los `Rectangle` cachean su círculo al crearse y al cargarse. El render usa el mismo
+  `bound_circle` para centro y radio (antes podía mezclar caché y medida).
 - «Ver Colisionadores» dibuja la forma real de colisión de los wires (aristas del casco y de las
   piezas) y su círculo envolvente, como trazos **discontinuos animados**. El círculo se centra
   en la forma (`bound_x`/`bound_y`), no en `(x,y)`, que en escenas autorizadas a mano dejaba
