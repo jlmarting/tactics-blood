@@ -29,6 +29,21 @@ obligatorio, no vacío y único. `color` (wire/text) acepta nombres (`white`, `r
 lista de `{x, y}`; en `auto`, `plan` es una lista de comandos (`up`, `down`, `left`,
 `right`).
 
+Piezas jerárquicas (`wire`): un wire puede llevar `parts`, cada una con `name`, `parent`
+(nombre de otra pieza o `null` para colgar del chasis), `pivot` (en coordenadas del padre),
+`rot`, `points` (locales al pivote), `closed`, `color`, `control` (`none` o `turret`) y
+`muzzle` opcional. `turn_deg` (grados por tick de lógica, 10 por defecto) fija el ritmo de giro
+del chasis: un tanque con 1–2 grados gira pesado y realista (≈60–120 °/s).
+`solid: false` convierte el wire en decorativo (aceras, anillos): no bloquea ni es bloqueado.
+`plan` (lista de comandos) convierte el wire en **bot**: se conduce solo, con las mismas reglas
+de colisión que el jugador. El orden del array debe ser topológico (el padre antes que el hijo). Un
+wire con `muzzle` dispara desde la boca de esa pieza y acepta `bullet_count`. Ejemplo:
+`tanque.json` (chasis + torreta + cañón).
+
+Escenas incluidas: `general` (213 tokens del original), `rectangles`, `ejemplo` (los 7 tipos),
+`tanque` (piezas jerárquicas) y `aldea` (pueblo para probar la conducción: Calle Mayor con
+aceras, cinco casas con tejado, árboles, rotonda con isleta y anillo, y el tanque).
+
 ## Cargar una escena nueva
 
 1. Créala en el **Editor de escenas** (`Controles → Editor de escenas`) o importa un JSON.

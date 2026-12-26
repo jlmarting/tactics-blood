@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "name": "tanque",
+  "effect": "damage",
+  "selected": "tank",
+  "config": {
+    "view_grid": true,
+    "view_colliders": false,
+    "view_ids": false,
+    "debug_mode": false,
+    "auto_fps": true,
+    "viewport_enabled": false,
+    "grid_granularity": 50
+  },
+  "tokens": [
+    {
+      "kind": "wire",
+      "id": "tank",
+      "x": 400,
+      "y": 300,
+      "rad": 0,
+      "displ": 4,
+      "points": [
+        {
+          "x": 300,
+          "y": 258
+        },
+        {
+          "x": 500,
+          "y": 258
+        },
+        {
+          "x": 500,
+          "y": 342
+        },
+        {
+          "x": 300,
+          "y": 342
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "green",
+      "message": "tanque",
+      "selectable": true,
+      "view_name": false,
+      "bullet_count": 50,
+      "parts": [
+        {
+          "name": "morro",
+          "parent": null,
+          "pivot": {
+            "x": 500,
+            "y": 300
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -42
+            },
+            {
+              "x": 26,
+              "y": -26
+            },
+            {
+              "x": 26,
+              "y": 26
+            },
+            {
+              "x": 0,
+              "y": 42
+            }
+          ],
+          "closed": true,
+          "color": "lime"
+        },
+        {
+          "name": "turret",
+          "parent": null,
+          "pivot": {
+            "x": 400,
+            "y": 300
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": -40,
+              "y": -26
+            },
+            {
+              "x": 30,
+              "y": -26
+            },
+            {
+              "x": 46,
+              "y": 0
+            },
+            {
+              "x": 30,
+              "y": 26
+            },
+            {
+              "x": -40,
+              "y": 26
+            }
+          ],
+          "closed": true,
+          "color": "orange",
+          "control": "turret"
+        },
+        {
+          "name": "barrel",
+          "parent": "turret",
+          "pivot": {
+            "x": 46,
+            "y": 0
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": 5
+            },
+            {
+              "x": 0,
+              "y": 5
+            }
+          ],
+          "closed": true,
+          "color": "yellow",
+          "muzzle": {
+            "x": 70,
+            "y": 0
+          }
+        }
+      ],
+      "turn_deg": 1.2
+    },
+    {
+      "kind": "collider",
+      "id": "blanco1",
+      "x": 760,
+      "y": 300,
+      "rad": 0,
+      "displ": 1,
+      "src": "img/concrete_block.png",
+      "w": 237,
+      "h": 150,
+      "health": 1000,
+      "radius": 118.5,
+      "sub": true,
+      "collider_enabled": true,
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "text",
+      "id": "ayuda",
+      "x": 250,
+      "y": 200,
+      "msg": "Tanque jerárquico;;WASD mueve el chasis;;Q/E o ratón apuntan;;ESPACIO dispara",
+      "color": "green",
+      "view_name": false
+    }
+  ]
+}

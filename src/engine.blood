@@ -1,6 +1,25 @@
 /// Engine logic of tactics: resolver, automat, editor, input, options and the tick loop.
 namespace tactics
 
+/// Un paso de un wire: colisionadores, solape con otros wires y rollback si algo bloquea.
+priv fn wire_step(mut w: World, move tok: Token, cmd: u8, displ: f64) -> (Token, bool, Vec<str>) {
+    let t = tok
+    let blockers = build_blockers_all(w.tokens)
+    let (can_move, collisions) = wire_move_with_collision(mut t, cmd, displ, blockers)
+    let hits = collisions
+    let blocked = !can_move
+    for other in w.tokens {
+        if other.kind is .Wire || other.kind is .Rectangle {
+            if wire_shapes_overlap(t, other) {
+                hits.push(other.id.clone())
+                blocked = true
+            }
+        }
+    }
+    if blocked { let _ = wire_restore_backup(mut t) }
+    (move t, !blocked, hits)
+}
+
 pub fn build_blockers_excluding(tokens: [Token], exclude: i64) -> Vec<ColliderRef> {
     let out: Vec<ColliderRef> = []
     for i in 0..tokens.len() {
@@ -94,6 +113,59 @@ pub fn do_collider_move(mut tok: Token, cmd: u8, displ: f64, blockers: [Collider
     (true, collisions)
 }
 
+/// True when the token can shoot: Shooters, and wires that carry a piece with a muzzle.
+pub fn token_can_fire(t: Token) -> bool {
+    if t.kind is .Shooter { return true }
+    t.kind is .Wire && part_has_muzzle_index(t).is_some()
+}
+
+/// Bullet origin and heading: the piece muzzle when present, the classic 65px offset otherwise.
+pub fn fire_frame(t: Token) -> Frame {
+    if part_has_muzzle_index(t) is .Some(mi) {
+        if part_muzzle(t, mi) is .Some(f) { return f }
+    }
+    let c = t.get_center()
+    Frame {
+        x: c.x + std.f64.cos(t.rad) * 65.0
+        y: c.y + std.f64.sin(t.rad) * 65.0
+        angle: t.rad
+    }
+}
+
+/// Pointer aiming: stores the map-space target taken from canvas coordinates.
+pub fn aim_at(mut w: World, client_x: f64, client_y: f64, active: bool) {
+    w.aim_active = active
+    if active {
+        w.aim_x = client_x - w.cam_x
+        w.aim_y = client_y - w.cam_y
+    }
+}
+
+/// Turns the turret of the selected token towards the pointer, at most one step per tick.
+pub fn aim_step(mut w: World) {
+    if !w.aim_active { return }
+    if w.selected_index() is .Some(idx) {
+        if part_turret_index(w.tokens[idx]) is .Some(ti) {
+            let f = part_frame(w.tokens[idx], ti)
+            let target = std.f64.atan2(w.aim_y - f.y, w.aim_x - f.x)
+            let d = target - f.angle
+            while d > PI { d = d - TAU }
+            while d < -PI { d = d + TAU }
+            if std.f64.abs(d) > 1.0e-3 {
+                let step = if d > TURRET_TURN_STEP {
+                    TURRET_TURN_STEP
+                } else if d < -TURRET_TURN_STEP {
+                    -TURRET_TURN_STEP
+                } else {
+                    d
+                }
+                let name = w.tokens[idx].parts[ti].name.clone()
+                let _ = part_rotate(mut w.tokens[idx], name, step)
+            }
+        }
+    }
+}
+
 /// Game.resolver: applies held command keys to the selected token.
 pub fn resolver(mut w: World) {
     let ci: u64 = 0
@@ -101,7 +173,7 @@ pub fn resolver(mut w: World) {
         let cmd = w.mapkey[ci]
         if cmd == CMD_FIRE {
             if w.selected_index() is .Some(idx) {
-                if w.tokens[idx].kind is .Shooter {
+                if token_can_fire(w.tokens[idx]) {
                     if w.tokens[idx].reloading && (w.now_ms - w.tokens[idx].shot_time_ms) >= 90.0 {
                         w.tokens[idx].reloading = false
                     }
@@ -109,11 +181,11 @@ pub fn resolver(mut w: World) {
                     let can_fire = !tok.reloading && tok.bullet_count != 0
                     let bullet: Option<Token> = .None
                     if can_fire {
-                        let center = tok.get_center()
-                        let bx = center.x + std.f64.cos(tok.rad) * 65.0
-                        let by = center.y + std.f64.sin(tok.rad) * 65.0
+                        let shot = fire_frame(tok)
+                        let bx = shot.x
+                        let by = shot.y
                         let bid = "${tok.id}_${tok.bullet_count}"
-                        let b = new_bullet(bid, bx, by, tok.rad, 8.0)
+                        let b = new_bullet(bid, bx, by, shot.angle, 8.0)
                         b.effect = w.effect
                         b.start_time_ms = w.now_ms
                         tok.bullet_count -= 1
@@ -136,12 +208,11 @@ pub fn resolver(mut w: World) {
                 if token_has_move(w.tokens[idx]) {
                     let kind = w.tokens[idx].kind
                     if kind is .Wire {
-                        let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
                         let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
                         let displ = tok.displ
-                        let (can_move, collisions) = wire_move_with_collision(mut tok, cmd, displ, blockers)
+                        let (tok, can_move, hits) = wire_step(mut w, move tok, cmd, displ)
                         insert_token(mut w.tokens, idx, move tok)
-                        w.engine_info = "${w.engine_info}canMove: ${bool_str(can_move)}, collisions: ${join_strings(collisions)}"
+                        w.engine_info = "${w.engine_info}canMove: ${bool_str(can_move)}, collisions: ${join_strings(hits)}"
                     } else if kind is .ColliderToken | .Shooter | .Auto {
                         let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
                         let dbg = w.debug_mode
@@ -164,6 +235,19 @@ pub fn resolver(mut w: World) {
             }
         }
         ci += 1
+    }
+    if w.aim_active {
+        aim_step(mut w)
+    } else if w.turret_left || w.turret_right {
+        let dir: f64 = if w.turret_left && !w.turret_right { -1.0 } else if w.turret_right && !w.turret_left { 1.0 } else { 0.0 }
+        if dir != 0.0 {
+            if w.selected_index() is .Some(idx) {
+                if part_turret_index(w.tokens[idx]) is .Some(ti) {
+                    let name = w.tokens[idx].parts[ti].name.clone()
+                    let _ = part_rotate(mut w.tokens[idx], name, TURRET_TURN_STEP * dir)
+                }
+            }
+        }
     }
 }
 
@@ -295,6 +379,20 @@ pub fn automat(mut w: World) {
                 let blockers = build_blockers_all(w.tokens)
                 let (_, _) = do_collider_move(mut tok, order, 2.0, blockers, false, mut w)
             }
+            insert_token(mut w.tokens, idx, move tok)
+        } else if kind is .Wire && w.tokens[idx].plan.len() > 0 && w.selected_index() != .Some(idx) {
+            // Bot: un wire con plan se conduce solo, con las mismas reglas que el jugador.
+            let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+            let last = tok.plan.len() - 1
+            let order = tok.plan[last]
+            let j = last
+            while j > 0 {
+                tok.plan[j] = tok.plan[j - 1]
+                j -= 1
+            }
+            tok.plan[0] = order
+            let displ = tok.displ
+            let (tok, _, _) = wire_step(mut w, move tok, order, displ)
             insert_token(mut w.tokens, idx, move tok)
         } else if kind is .Bullet {
             let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
@@ -439,6 +537,7 @@ pub fn tick(mut w: World, now_ms: f64) -> bool {
 // ── Editor and input ────────────────────────────────────────────────────────────────────────
 
 pub fn key_press(mut w: World, code: u32) {
+    if !w.wire_creation { return }
     if code == 110u32 {
         if w.drawing.len() == 0 { return }
         let first = w.drawing[0]
@@ -451,19 +550,11 @@ pub fn key_press(mut w: World, code: u32) {
         w.tokens.push(move wt)
         let _ = w.set_token(id)
         w.drawing.clear()
-    } else if code == 100u32 {
-        w.drawing.clear()
-    } else if code == 115u32 {
-        let wt = new_wire("demo", 0.0, 0.0)
-        wire_load(mut wt, Pt { x: -250.0, y: 0.0 })
-        wire_load(mut wt, Pt { x: 250.0, y: 0.0 })
-        w.tokens.push(move wt)
-        let _ = w.set_token("demo")
-        w.drawing.clear()
     }
 }
 
 pub fn canvas_click(mut w: World, client_x: f64, client_y: f64) {
+    if !w.wire_creation { return }
     let map_x = round_coord(client_x - w.cam_x)
     let map_y = round_coord(client_y - w.cam_y)
     let seq = w.next_point_seq
@@ -474,16 +565,24 @@ pub fn canvas_click(mut w: World, client_x: f64, client_y: f64) {
 
 fn key_to_cmd(code: u32) -> Option<u8> {
     match code {
-        37u32 => .Some(CMD_LEFT)
-        38u32 => .Some(CMD_UP)
-        39u32 => .Some(CMD_RIGHT)
-        40u32 => .Some(CMD_DOWN)
+        37u32 | 65u32 => .Some(CMD_LEFT)
+        38u32 | 87u32 => .Some(CMD_UP)
+        39u32 | 68u32 => .Some(CMD_RIGHT)
+        40u32 | 83u32 => .Some(CMD_DOWN)
         32u32 => .Some(CMD_FIRE)
         _ => .None
     }
 }
 
+/// Held turret keys: Q turns left, E turns right.
+fn key_to_turret(code: u32) -> i32 {
+    if code == 81u32 { -1i32 } else if code == 69u32 { 1i32 } else { 0i32 }
+}
+
 pub fn key_down(mut w: World, code: u32) {
+    let turn = key_to_turret(code)
+    if turn < 0i32 { w.turret_left = true }
+    if turn > 0i32 { w.turret_right = true }
     let cmd = key_to_cmd(code)
     if cmd is .Some(c) {
         let found = false
@@ -497,6 +596,9 @@ pub fn key_down(mut w: World, code: u32) {
 }
 
 pub fn key_up(mut w: World, code: u32) {
+    let turn = key_to_turret(code)
+    if turn < 0i32 { w.turret_left = false }
+    if turn > 0i32 { w.turret_right = false }
     let cmd = key_to_cmd(code)
     if cmd is .Some(c) {
         let i: u64 = 0
@@ -524,6 +626,7 @@ pub fn set_option(mut w: World, opt: u32, value: bool) {
     }
     else if opt == 5u32 { w.view_ids = value }
     else if opt == 6u32 { w.debug_mode = value }
+    else if opt == 7u32 { w.wire_creation = value }
 }
 
 pub fn stop_go(mut w: World) {
@@ -575,9 +678,161 @@ test "keyboard mapkey deduplicates and removes on keyup" {
     assert w.mapkey[0] == CMD_FIRE
 }
 
-test "editor n/d/s and canvas click" {
+test "aiming turns the turret towards the pointer without jumping" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    aim_at(mut w, 0.0, -100.0, true)
+    resolver(mut w)
+    resolver(mut w)
+    resolver(mut w)
+    let rot = w.tokens[0].parts[0].rot
+    assert rot < 0.0
+    assert std.f64.abs(rot) <= TURRET_TURN_STEP * 3.0 + 1.0e-9
+    let i: u64 = 0
+    while i < 40u64 {
+        resolver(mut w)
+        i += 1u64
+    }
+    assert approx(w.tokens[0].parts[0].rot, -PI / 2.0)
+    aim_at(mut w, 0.0, -100.0, false)
+    let held = w.tokens[0].parts[0].rot
+    resolver(mut w)
+    assert w.tokens[0].parts[0].rot == held
+}
+
+test "aiming takes the short way around" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    let _ = part_rotate(mut t, "turret", 3.0) // 172°: el objetivo a -170° está a +18°
+    w.tokens.push(t)
+    w.token_index = 0
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    aim_at(mut w, -100.0, -17.6, true)
+    resolver(mut w)
+    let rot = w.tokens[0].parts[0].rot
+    assert rot > 3.0
+    assert rot < 3.0 + TURRET_TURN_STEP + 1.0e-9
+}
+
+test "aiming needs a turret" {
+    let w = blank_world(0.0)
+    let t = new_wire("wall", 0.0, 0.0)
+    t.parts.push(Part { name: "hull", parent: -1i64, pivot: Pt.new(0.0, 0.0), points: [] })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    aim_at(mut w, 100.0, 100.0, true)
+    resolver(mut w)
+    assert w.tokens[0].parts[0].rot == 0.0
+}
+
+test "wire creation is gated by its option" {
     let w = new_world("rectangles", 0.0)
     resize(mut w, 800.0, 600.0)
+    let before = w.tokens.len()
+    canvas_click(mut w, 10.0, 20.0)
+    key_press(mut w, 110u32)
+    assert w.drawing.len() == 0
+    assert w.tokens.len() == before
+    set_option(mut w, 7u32, true)
+    canvas_click(mut w, 10.0, 20.0)
+    assert w.drawing.len() == 1
+    key_press(mut w, 110u32)
+    assert w.tokens.len() == before + 1u64
+    snapshot_build(mut w)
+    let flags = w.snap_buf[20].to_u32() | (w.snap_buf[21].to_u32() << 8u32) | (w.snap_buf[22].to_u32() << 16u32) | (w.snap_buf[23].to_u32() << 24u32)
+    assert (flags & 256u32) != 0u32
+}
+
+test "WASD maps to the same movement commands as the arrows" {
+    let w = new_world("general", 0.0)
+    key_down(mut w, 87u32) // W
+    key_down(mut w, 65u32) // A
+    key_down(mut w, 83u32) // S
+    key_down(mut w, 68u32) // D
+    assert w.mapkey.len() == 4u64
+    assert w.mapkey[0] == CMD_UP
+    assert w.mapkey[1] == CMD_LEFT
+    assert w.mapkey[2] == CMD_DOWN
+    assert w.mapkey[3] == CMD_RIGHT
+    key_up(mut w, 87u32)
+    key_up(mut w, 68u32)
+    assert w.mapkey.len() == 2u64
+}
+
+test "turret turns continuously while the key is held" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    key_down(mut w, 81u32) // Q
+    resolver(mut w)
+    resolver(mut w)
+    resolver(mut w)
+    key_up(mut w, 81u32)
+    resolver(mut w)
+    let rot = w.tokens[0].parts[0].rot
+    assert approx(rot, TURRET_TURN_STEP * -3.0)
+    key_down(mut w, 69u32) // E
+    resolver(mut w)
+    key_up(mut w, 69u32)
+    assert approx(w.tokens[0].parts[0].rot, TURRET_TURN_STEP * -2.0)
+}
+
+test "chassis and turret move in the same tick" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.displ = 5.0
+    t.points = [Pt.new(90.0, 90.0), Pt.new(110.0, 110.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    key_down(mut w, 87u32) // W
+    key_down(mut w, 69u32) // E
+    resolver(mut w)
+    assert w.tokens[0].x > 100.0
+    assert approx(w.tokens[0].parts[0].rot, TURRET_TURN_STEP)
+    key_up(mut w, 87u32)
+    key_up(mut w, 69u32)
+}
+
+test "wire editor behind the crear wires option" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    set_option(mut w, 7u32, true)
     canvas_click(mut w, 10.0, 20.0)
     canvas_click(mut w, 30.0, 40.0)
     assert w.drawing.len() == 2
@@ -587,12 +842,13 @@ test "editor n/d/s and canvas click" {
     assert w.tokens[3].kind is .Wire
     assert w.tokens[3].points.len() == 2
     assert w.has_token_id && w.token_id == "wiretoken3"
-    key_press(mut w, 115u32) // s
-    assert w.has_token_id && w.token_id == "demo"
-    assert w.tokens.len() == 5
+    // `s` y `d` ya no son atajos: son movimiento WASD. `n` sigue creando el wire.
     canvas_click(mut w, 10.0, 20.0)
+    key_press(mut w, 115u32) // s
+    assert w.tokens.len() == 4
+    assert w.drawing.len() == 1
     key_press(mut w, 100u32) // d
-    assert w.drawing.len() == 0
+    assert w.drawing.len() == 1
 }
 
 test "stop-go pauses logic" {
@@ -643,4 +899,144 @@ test "player moves with arrow command and stays in sync" {
     let _ = tick(mut w, 20.0)
     // first logic tick moves player unless colliding; with no blockers nearby it advances
     assert w.tokens[idx].x != x0 || w.tokens[idx].y != 50.0
+}
+
+priv fn approx(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) < 1.0e-9
+}
+
+test "wire with a muzzle fires from the piece muzzle" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.bullet_count = 5
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        has_muzzle: true
+        muzzle: Pt.new(20.0, 0.0)
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 2u64
+    let b = w.tokens[1]
+    assert b.kind is .Bullet
+    assert b.x == 120.0 && b.y == 100.0
+    assert approx(b.rad, 0.0)
+}
+
+test "muzzle shot follows the piece rotation" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.bullet_count = 5
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        has_muzzle: true
+        muzzle: Pt.new(20.0, 0.0)
+    })
+    let _ = part_rotate(mut t, "turret", PI / 2.0)
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 2u64
+    let b = w.tokens[1]
+    assert b.x == 100.0 && b.y == 120.0
+    assert approx(b.rad, PI / 2.0)
+}
+
+test "wire without muzzle does not fire" {
+    let w = blank_world(0.0)
+    let t = new_wire("wall", 0.0, 0.0)
+    t.points = [Pt.new(0.0, 0.0), Pt.new(10.0, 0.0)]
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 1u64
+}
+
+test "shooter without pieces keeps the 65px offset" {
+    let w = blank_world(0.0)
+    let t = new_shooter("hero", 0.0, 0.0, 0.0, "", 0.0, 0.0)
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 2u64
+    let b = w.tokens[1]
+    assert b.x == 65.0 && b.y == 0.0
+}
+
+test "the chassis keeps its pieces mounted in the engine loop" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 400.0, 300.0)
+    t.points = [Pt.new(300.0, 258.0), Pt.new(500.0, 258.0), Pt.new(500.0, 342.0), Pt.new(300.0, 342.0)]
+    t.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(500.0, 300.0)
+        points: [Pt.new(0.0, -10.0)]
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_LEFT)
+    let i: u64 = 0
+    while i < 120u64 {
+        resolver(mut w)
+        i += 1u64
+    }
+    let mid = Pt {
+        x: (w.tokens[0].points[1].x + w.tokens[0].points[2].x) / 2.0
+        y: (w.tokens[0].points[1].y + w.tokens[0].points[2].y) / 2.0
+    }
+    let d1 = piece_distance(w.tokens[0], 0u64, mid)
+    let rad = piece_distance(w.tokens[0], 0u64, Pt.new(w.tokens[0].x, w.tokens[0].y))
+    assert std.f64.abs(rad - 100.0) < 0.0001
+    // El pivote está pegado al punto medio de la arista derecha: debe seguir ahí siempre.
+    assert d1 < 0.0001
+}
+
+test "a wire cannot move into a shared area with another wire" {
+    let w = blank_world(0.0)
+    let tank = new_wire("tank", 10.0, 10.0)
+    tank.displ = 20.0
+    tank.points = [Pt.new(0.0, 0.0), Pt.new(20.0, 0.0), Pt.new(20.0, 20.0), Pt.new(0.0, 20.0)]
+    let wall = new_wire("wall", 0.0, 0.0)
+    wall.closed = false
+    wall.points = [Pt.new(45.0, -50.0), Pt.new(45.0, 60.0)]
+    w.tokens.push(tank)
+    w.tokens.push(wall)
+    w.token_index = 0
+    w.mapkey.push(CMD_UP)
+    let i: u64 = 0
+    while i < 20u64 {
+        resolver(mut w)
+        i += 1u64
+    }
+    assert !wire_shapes_overlap(w.tokens[0], w.tokens[1])
+    assert w.tokens[0].x < 40.0
+}
+
+test "a wire with a plan drives itself" {
+    let w = blank_world(0.0)
+    let bot = new_wire("bot", 100.0, 100.0)
+    bot.points = [Pt.new(80.0, 80.0), Pt.new(120.0, 80.0), Pt.new(120.0, 120.0), Pt.new(80.0, 120.0)]
+    bot.displ = 4.0
+    bot.plan = [CMD_UP]
+    w.tokens.push(bot)
+    w.token_index = -1i64
+    let y0 = w.tokens[0].x
+    let i: u64 = 0
+    while i < 5u64 {
+        automat(mut w)
+        i += 1u64
+    }
+    assert w.tokens[0].x > y0 + 10.0
 }

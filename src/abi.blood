@@ -1,7 +1,7 @@
 /// C/WASM ABI exported to the web host: opaque World handle, ticks, display list and snapshot.
 namespace tactics
 
-pub const TACTICS_ABI_VERSION: u32 = 1u32
+pub const TACTICS_ABI_VERSION: u32 = 2u32
 
 priv fn copy_min(src: [u8], mut out: [u8]) -> i64 {
     let total = src.len
@@ -151,6 +151,25 @@ pub fn c_select_token(handle: u64, raw: [u8]) -> u32 {
     match r { .Some(v) => if v { 1u32 } else { 0u32 }, .None => 0u32 }
 }
 
+
+@export("tactics_part_rotate")
+pub fn c_part_rotate(handle: u64, tok_raw: [u8], delta: f64) -> u32 {
+    let id: str = std.text.from_utf8_lossy(tok_raw)
+    if id.len() == 0 { return 0u32 }
+    let r = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        rotate_turret(mut w, id, delta)
+    })
+    match r { .Some(v) => if v { 1u32 } else { 0u32 }, .None => 0u32 }
+}
+
+@export("tactics_aim")
+pub fn c_aim(handle: u64, x: f64, y: f64, active: u32) {
+    let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
+        aim_at(mut w, x, y, active != 0u32)
+        true
+    })
+}
+
 @export("tactics_set_effect")
 pub fn c_set_effect(handle: u64, effect: u32) {
     let _ = std.hot.try_with_box_mut<World, bool>(handle, |mut w: World| -> bool {
@@ -220,7 +239,7 @@ pub fn c_center_camera(handle: u64) {
 test "ABI new, snapshot, render and free" {
     let h = c_new(b"general", 0.0)
     assert h != 0u64
-    assert abi_version() == 1u32
+    assert abi_version() == 2u32
     c_resize(h, 800.0, 600.0)
     assert c_tick(h, 20.0) == 1i32
     let snap: [u8; 256] = [0u8; 256]

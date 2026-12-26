@@ -8,14 +8,29 @@ pub struct ScenePtDoc {
 }
 
 @derive(std.Json, Copy)
-pub struct SceneConfigDoc {
-    pub view_grid: bool = true
+pub struct SceneConfigDoc {    pub view_grid: bool = true
     pub view_colliders: bool = false
     pub view_ids: bool = false
     pub debug_mode: bool = false
     pub auto_fps: bool = true
     pub viewport_enabled: bool = true
     pub grid_granularity: f64 = 50.0
+}
+
+/// One piece of a composite wireframe, as authored in the scene JSON.
+@derive(std.Json)
+pub struct PartDoc {
+    pub name: str
+    pub parent: Option<str> = .None
+    pub pivot: ScenePtDoc = ScenePtDoc { x: 0.0, y: 0.0 }
+    pub rot: f64 = 0.0
+    pub points: Vec<ScenePtDoc> = []
+    pub closed: bool = true
+    pub color: Option<str> = .None
+    pub muzzle: Option<ScenePtDoc> = .None
+    pub control: str = "none"
+    pub health: f64 = 0.0
+    pub max_health: f64 = 0.0
 }
 
 @derive(std.Json)
@@ -96,6 +111,11 @@ pub enum TokenDoc {
         message: str = ""
         selectable: bool = true
         view_name: bool = false
+        parts: Vec<PartDoc> = []
+        bullet_count: i64 = 2000
+        turn_deg: f64 = 10.0
+        solid: bool = true
+        plan: Vec<str> = []
     }
     Rectangle {
         id: str
@@ -222,7 +242,7 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
                 for cmd in plan { t.plan.push(parse_cmd(cmd)) }
                 world.tokens.push(move t)
             }
-            TokenDoc.Wire { id, x, y, rad, displ, points, closed, radial, color, message, selectable, view_name } => {
+            TokenDoc.Wire { id, x, y, rad, displ, points, closed, radial, color, message, selectable, view_name, parts, bullet_count, turn_deg, solid, plan } => {
                 if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
                 let t = new_wire(id, x, y)
                 t.rad = rad
@@ -235,7 +255,40 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
                 t.message = message
                 t.selectable = selectable
                 t.view_name = view_name
+                t.bullet_count = bullet_count
+                t.grad = turn_deg * PI / 180.0
+                t.solid = solid
+                for cmd in plan { t.plan.push(parse_cmd(cmd)) }
                 for p in points { t.points.push(Pt { x: p.x, y: p.y }) }
+                let pi: u64 = 0
+                while pi < parts.len() {
+                    let pd = parts[pi].clone()
+                    let part = Part {
+                        name: pd.name.clone()
+                        parent: -1i64
+                        pivot: Pt { x: pd.pivot.x, y: pd.pivot.y }
+                        rot: pd.rot
+                        closed: pd.closed
+                        color: resolve_color(pd.color, C_WHITE)
+                        control: if pd.control == "turret" { PART_CONTROL_TURRET } else { PART_CONTROL_NONE }
+                        health: pd.health
+                        max_health: pd.max_health
+                    }
+                    for q in pd.points { part.points.push(Pt { x: q.x, y: q.y }) }
+                    if pd.muzzle is .Some(m) {
+                        part.has_muzzle = true
+                        part.muzzle = Pt { x: m.x, y: m.y }
+                    }
+                    t.parts.push(part)
+                    if pd.parent is .Some(parent_name) {
+                        match part_name_index(t, parent_name) {
+                            .Some(k) => { t.parts[pi].parent = k.to_i64() }
+                            .None => { return .None }
+                        }
+                    }
+                    pi += 1u64
+                }
+                if part_validate(t) is .Some(_) { return .None }
                 world.tokens.push(move t)
             }
             TokenDoc.Rectangle { id, x, y, rad, displ, w, h, selectable, view_name } => {
@@ -267,6 +320,12 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
     }
     if world.tokens.len() == 0 { world.token_index = -1 }
     .Some(world)
+}
+
+priv fn wire_plan_names(t: Token) -> Vec<str> {
+    let out: Vec<str> = []
+    for cmd in t.plan { out.push(cmd_name(cmd).clone()) }
+    out
 }
 
 pub fn scene_doc_from_world(w: World) -> SceneDoc {
@@ -303,11 +362,45 @@ pub fn scene_doc_from_world(w: World) -> SceneDoc {
         } else if t.kind is .Wire {
             let pts: Vec<ScenePtDoc> = []
             for p in t.points { pts.push(ScenePtDoc { x: p.x, y: p.y }) }
+            let names: Vec<str> = []
+            for p in t.parts { names.push(p.name.clone()) }
+            let part_docs: Vec<PartDoc> = []
+            for p in t.parts {
+                let ppt: Vec<ScenePtDoc> = []
+                for q in p.points { ppt.push(ScenePtDoc { x: q.x, y: q.y }) }
+                let parent_name: Option<str> = if p.parent >= 0i64 {
+                    let k = p.parent.to_u64()
+                    if k < names.len() { Option.Some(names[k].clone()) } else { Option.None }
+                } else { Option.None }
+                let muzzle_doc: Option<ScenePtDoc> = if p.has_muzzle {
+                    Option.Some(ScenePtDoc { x: p.muzzle.x, y: p.muzzle.y })
+                } else { Option.None }
+                // La rotación acumulada del chasis se hornea en las piezas de primer nivel:
+                // el JSON siempre describe la pose actual con `parts_angle = 0`.
+                let baked = if p.parent < 0i64 { p.rot + t.parts_angle } else { p.rot }
+                part_docs.push(PartDoc {
+                    name: p.name.clone()
+                    parent: parent_name
+                    pivot: ScenePtDoc { x: p.pivot.x, y: p.pivot.y }
+                    rot: baked
+                    points: ppt
+                    closed: p.closed
+                    color: .Some(color_to_hex(p.color))
+                    muzzle: muzzle_doc
+                    control: if p.control == PART_CONTROL_TURRET { "turret" } else { "none" }
+                    health: p.health
+                    max_health: p.max_health
+                })
+            }
             docs.push(TokenDoc.Wire {
                 id: t.id.clone(), x: t.x, y: t.y, rad: t.rad, displ: t.displ,
                 points: pts, closed: t.closed, radial: t.radial,
                 color: .Some(color_to_hex(t.wire_color)), message: t.message.clone(),
-                selectable: t.selectable, view_name: t.view_name
+                selectable: t.selectable, view_name: t.view_name,
+                parts: part_docs, bullet_count: t.bullet_count,
+                turn_deg: t.grad * 180.0 / PI,
+                solid: t.solid,
+                plan: wire_plan_names(t)
             })
         } else if t.kind is .Rectangle {
             docs.push(TokenDoc.Rectangle {
@@ -468,4 +561,116 @@ test "scene JSON rejects bad input and unsupported schema" {
     let w = scene_world_from_json(empty, 0.0) ?? blank_world(0.0)
     assert w.tokens.len() == 0
     assert w.token_index == -1
+}
+
+test "scene JSON roundtrips wire pieces" {
+    let json = """
+{
+      "schema_version": 1,
+      "name": "tank",
+      "tokens": [
+        {"kind":"wire","id":"tank","x":200,"y":150,
+         "points":[{"x":150,"y":120},{"x":250,"y":120},{"x":250,"y":180},{"x":150,"y":180}],
+         "bullet_count":50,
+         "parts":[
+           {"name":"turret","pivot":{"x":200,"y":150},"rot":0.5,
+            "points":[{"x":-20,"y":-10},{"x":20,"y":-10}],
+            "color":"green","muzzle":{"x":20,"y":0},
+            "control":"turret","health":100,"max_health":100},
+           {"name":"barrel","parent":"turret","pivot":{"x":20,"y":0},"rot":0.0,
+            "points":[{"x":0,"y":-2},{"x":30,"y":0}]}
+         ]}
+      ]
+    }
+"""
+    let w = scene_world_from_json(json, 0.0) ?? blank_world(0.0)
+    let i = find_token_index(w.tokens, "tank") ?? 99u64
+    assert w.tokens[i].kind is .Wire
+    assert w.tokens[i].parts.len() == 2u64
+    assert w.tokens[i].bullet_count == 50
+    assert w.tokens[i].parts[0].name == "turret"
+    assert w.tokens[i].parts[0].control == PART_CONTROL_TURRET
+    assert w.tokens[i].parts[0].has_muzzle
+    assert w.tokens[i].parts[0].color == C_GREEN
+    assert w.tokens[i].parts[0].health == 100.0
+    assert w.tokens[i].parts[1].parent == 0i64
+    assert w.tokens[i].parts[1].control == PART_CONTROL_NONE
+    // export and reparse keeps the tree
+    let round = scene_json_from_world(w)
+    let w2 = scene_world_from_json(round, 0.0) ?? blank_world(0.0)
+    let j = find_token_index(w2.tokens, "tank") ?? 99u64
+    assert w2.tokens[j].parts.len() == 2u64
+    assert w2.tokens[j].parts[0].pivot.x == 200.0
+    assert w2.tokens[j].parts[0].rot == 0.5
+    assert w2.tokens[j].parts[1].parent == 0i64
+    assert w2.tokens[j].parts[0].has_muzzle
+    assert w2.tokens[j].bullet_count == 50
+}
+
+test "scene JSON rejects invalid piece parents" {
+    let missing = """
+{"schema_version":1,"tokens":[{"kind":"wire","id":"t","points":[],
+  "parts":[{"name":"turret","parent":"ghost","points":[]}]}]}
+"""
+    assert scene_world_from_json(missing, 0.0).is_none()
+    let forward = """
+{"schema_version":1,"tokens":[{"kind":"wire","id":"t","points":[],
+  "parts":[{"name":"turret","parent":"barrel","points":[]},
+           {"name":"barrel","points":[]}]}]}
+"""
+    assert scene_world_from_json(forward, 0.0).is_none()
+    let dup = """
+{"schema_version":1,"tokens":[{"kind":"wire","id":"t","points":[],
+  "parts":[{"name":"turret","points":[]},{"name":"turret","points":[]}]}]}
+"""
+    assert scene_world_from_json(dup, 0.0).is_none()
+}
+
+test "scene JSON keeps pieces mounted after the chassis turns" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(60.0, 100.0), Pt.new(140.0, 100.0), Pt.new(140.0, 140.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(0.0, 0.0), Pt.new(20.0, 0.0)]
+        control: PART_CONTROL_TURRET
+    })
+    let _ = wire_move(mut t, CMD_LEFT, 0.0)
+    let _ = wire_move(mut t, CMD_UP, 10.0)
+    let before = part_world_points(t, 0u64)
+    w.tokens.push(t)
+    let round = scene_json_from_world(w)
+    let w2 = scene_world_from_json(round, 0.0) ?? blank_world(0.0)
+    let i = find_token_index(w2.tokens, "tank") ?? 99u64
+    assert i < w2.tokens.len()
+    let after = part_world_points(w2.tokens[i], 0u64)
+    assert after.len() == 2u64
+    let dx = std.f64.abs(after[0].x - before[0].x)
+    let dy = std.f64.abs(after[0].y - before[0].y)
+    assert dx < 1.0e-9 && dy < 1.0e-9
+    let ex = std.f64.abs(after[1].x - before[1].x)
+    let ey = std.f64.abs(after[1].y - before[1].y)
+    assert ex < 1.0e-9 && ey < 1.0e-9
+}
+
+test "wire turn rate is authored per token and roundtrips" {
+    let json = """
+{"schema_version":1,"tokens":[{"kind":"wire","id":"t","points":[],
+  "turn_deg":2.0,"parts":[]}]}
+"""
+    let w = scene_world_from_json(json, 0.0) ?? blank_world(0.0)
+    let i = find_token_index(w.tokens, "t") ?? 99u64
+    assert i < w.tokens.len()
+    assert (w.tokens[i].grad * 180.0 / PI - 2.0) < 1.0e-9
+    let round = scene_world_from_json(scene_json_from_world(w), 0.0) ?? blank_world(0.0)
+    let j = find_token_index(round.tokens, "t") ?? 99u64
+    assert (round.tokens[j].grad * 180.0 / PI - 2.0) < 1.0e-9
+    let slow = new_wire("slow", 0.0, 0.0)
+    slow.grad = 2.0 * PI / 180.0
+    let fast = new_wire("fast", 0.0, 0.0)
+    let rs = wire_move(mut slow, CMD_LEFT, 0.0)
+    let rf = wire_move(mut fast, CMD_LEFT, 0.0)
+    assert std.f64.abs(rf.rad - rs.rad) > 0.1
 }

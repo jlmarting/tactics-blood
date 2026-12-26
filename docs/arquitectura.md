@@ -15,7 +15,7 @@ pérdida; para ejemplos/escenarios desconocidos se cae a `general`).
 
 | Export | Firma JS (wasm) | Qué hace |
 |---|---|---|
-| `tactics_abi_version` | `() -> u32` | versión 1 |
+| `tactics_abi_version` | `() -> u32` | versión 2 |
 | `tactics_new` | `(buildPtr, buildLen, nowMs: f64) -> u64` | crea `World` y escenario (`""`/`general`/`rectangles`); devuelve handle o 0 |
 | `tactics_free` | `(handle: u64) -> u32` | libera el handle (1 ok, 0 inválido) |
 | `tactics_tick` | `(handle, nowMs: f64) -> i32` | lógica cada 16 ms, render cuando toca; 1 si repintar, -1 handle inválido |
@@ -35,6 +35,7 @@ pérdida; para ejemplos/escenarios desconocidos se cae a `general`).
 | `tactics_edit_move_selected` | `(handle, dx: f64, dy: f64) -> u32` | traslada token seleccionado (y sus puntos en wire/rectangle) |
 | `tactics_pan_camera` | `(handle, dx: f64, dy: f64)` | desplaza la cámara en coordenadas de mapa |
 | `tactics_center_camera` | `(handle)` | centra la cámara en el token seleccionado |
+| `tactics_part_rotate` | `(handle, idPtr, idLen, delta: f64) -> u32` | gira la pieza `control: "turret"` del token; 1 si giró, 0 si el token no existe o no tiene torreta |
 
 Runtime: `blood_alloc(n, align)` / `blood_free(ptr, n)` para buffers del host;
 `__wasm_call_ctors()` se invoca una vez si está presente. Un handle inválido devuelve
@@ -129,19 +130,94 @@ con `@derive(std.Json)` y `@std.Json(tag: "kind", rename_all: "snake_case")`: va
 serializa (omitiendo puntos/proyectiles/balas de runtime) y `scene_doc_to_world` valida
 (`schema_version: 1`, ids no vacíos y únicos) y reconstruye el `World`; los helpers
 `scene_json_from_world`/`scene_world_from_json` alimentan la ABI. Las escenas versionadas
-viven en `scenes/` (`index.json` + `general.json`, `rectangles.json`, `ejemplo.json`; ver
-`scenes/README.md`).
+viven en `scenes/` (`index.json` + `general.json`, `rectangles.json`, `ejemplo.json`,
+`tanque.json`; ver `scenes/README.md`).
 
 El host (`web/tactics.js`) añade un panel de editor de escritorio (`#editor-panel`):
 selector de escenas, `Nueva`, `Cargar`, `Importar`, `Exportar`, `Deshacer`/`Rehacer`,
 añadir los 7 tipos, lista de objetos, propiedades dinámicas por tipo y de escena,
-duplicar/eliminar, y `Probar` (vuelve al juego). Cada cambio estructural/de propiedades se
+duplicar/eliminar, y `Probar` (vuelve al juego). Los tokens `wire` muestran además una
+sección **Piezas**: añadir/eliminar pieza, nombre, padre (por nombre), pivote, giro, color,
+control (`none`/`turret`), boca y puntos; la pieza en edición se resalta en el canvas
+(polígono ámbar) con su pivote marcado. Cada cambio estructural/de propiedades se
 revalida creando un nuevo `World` con `tactics_scene_new` y liberando el handle anterior;
 el arrastre usa `tactics_edit_move_selected`, el paneo `tactics_pan_camera` y la rueda
 `tactics_zoom`. En el canvas, clic hace hit-test del token más cercano, arrastrar mueve, y
 arrastrar en vacío o botón derecho panea; una caja discontinua marca la selección. En modo
 edición el HUD táctil se oculta y la lógica no avanza. `?scene=<id>` carga una escena del
 manifiesto al arrancar.
+
+## Piezas jerárquicas de wireframe (fase 1)
+
+Un `Token` puede llevar `parts: Vec<Part>` (`src/part.blood`): piezas poligonales en árbol
+con pivote y giro propios. El token sigue siendo la raíz (chasis) y conserva `points`
+absolutos y su rotación actual, así que un token sin piezas se comporta exactamente igual
+que antes.
+
+```
+Part { name, parent(-1 = raíz), pivot, rot, points(locales al pivote), closed, color,
+       has_muzzle, muzzle(local), control(none|turret), health, max_health(reservado) }
+```
+
+Transform compuesto, calculado por frame sin reescribir los puntos del token:
+
+```
+W_root(p) = centro + R(rad) · (p − centro)          // idéntico a wire_apply_move
+W_part(p) = W_padre(pivot + R(rot) · p)             // puntos locales al pivote
+```
+
+El ángulo de mundo de una pieza es `parts_angle + Σ rot` de su cadena. Los pivotes de primer
+nivel viven en **coordenadas de mundo**, igual que los `points`: `wire_apply_move` los rota y
+traslada con el chasis (y `translate_token`, al arrastrar o duplicar), y `parts_angle`
+acumula esa rotación. La rotación se compone sobre el **centro anterior** del token y después se traslada por el
+delta del centro ya redondeado (`res.x − x`), sin redondear los vértices: rotar sobre el centro
+nuevo y sumar `res.dx` desacoplaba el casco de `x,y` (~0,5 px por paso) y redondear en el sistema
+que gira deformaba el polígono. Ambos efectos hacían que el centro y las piezas se despegaran
+del casco; ahora la deriva es exactamente 0. Por eso la torreta va montada y no se queda atrás al mover o girar el
+casco. Al exportar el JSON, `parts_angle` se hornea en el `rot` de las piezas de primer nivel,
+de modo que la escena guardada describe la pose actual. `part_validate` exige `parent < índice` (orden topológico), nombres
+únicos y profundidad máxima 4; un árbol inválido hace fallar la carga de la escena.
+
+Render: `emit_wire_draw` dibuja la raíz como siempre y después cada pieza como líneas con
+su color, en orden de array. El display list no cambia (mismas `OP_LINE`), y `general`
+conserva sus 243 commands.
+
+Disparo: un `wire` puede disparar si tiene una pieza con `muzzle` (gana `bullet_count`,
+default 2000, con la recarga de 90 ms). El origen y el ángulo salen de
+`W_part(muzzle)` y del ángulo de mundo de la pieza; sin boca se mantiene el offset clásico
+de 65 px en la dirección de `rad`.
+
+Host: `Q`/`E` giran la primera pieza `turret` del token seleccionado fuera del editor
+(±0,08 rad por pulsación); dentro del editor no se roban teclas de los campos de texto.
+
+Rollback: `wire_restore_backup` es la única fuente de verdad al rechazar un movimiento (casco,
+piezas y `parts_angle` juntos); la usan `wire_move`, `wire_move_with_collision` y el render cuando
+el wire queda deshabilitado por intersección. Antes el render restauraba sólo los vértices y las
+piezas se iban por su lado al chocar.
+
+Colisión: `wire_shape_vectors` compone el casco **y las aristas de todas las piezas** en
+coordenadas de mundo, y es lo que usan `wire_intersections` (wire contra wire) y
+`wire_is_colliding_with` (wire contra colisionador). Así el morro o el cañón no atraviesan
+nada: una pieza que sobresale del casco detiene el token igual que un vértice del casco.
+
+Dos formas no deben **compartir área**, y eso incluye el caso sin cruce de aristas (una dentro
+de otra): `wire_shapes_overlap(a, b)` suma al cruce de aristas una prueba de contención
+(punto-en-polígono sobre casco y piezas, en ambos sentidos), y `wire_is_colliding_with` también
+detecta un colisionador cuyo centro cae dentro del área. `resolver` evalúa el solape tras cada
+paso de un wire y, si lo hay, deshace el movimiento con `wire_restore_backup` y lo reporta como
+`canMove: false, collisions: <id>`; ya no se resuelve deshabilitando el wire.
+
+Wires **decorativos**: `solid: false` los excluye de `wire_shapes_overlap`, de
+`wire_is_colliding_with` y de `wire_intersections`, así que no bloquean ni son bloqueados
+(aceras, anillo de la rotonda). `solid: true` (por defecto) es lo que colisiona.
+
+Bots: un `wire` con `plan` (lista de comandos) se conduce solo en `automat` con el mismo
+`wire_step` que el jugador —colisionadores, solape con otros wires y rollback incluidos—; si es
+el token seleccionado no se mueve por su cuenta. El plan rota una posición por tick.
+
+Límite que queda: las piezas no tienen vida ni daño propio (fase 3); chocan, pero no reciben
+impactos como entidad. Autoapuntado y vida/daño por pieza son las fases 2 y 3 de la propuesta
+(`20261226a-tokens-jerarquicos-wireframe`).
 
 ## Controles táctiles (host)
 

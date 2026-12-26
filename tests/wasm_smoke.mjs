@@ -94,7 +94,7 @@ function render(h) {
   return { n, cmdCount, scale, opCounts, images, texts }
 }
 
-assert(e.tactics_abi_version() === 1, 'abi version')
+assert(e.tactics_abi_version() === 2, 'abi version')
 assert(e.tactics_tick(123n, 0) === -1, 'invalid handle tick')
 assert(Number(e.tactics_snapshot(123n, scratch, scratchCap)) === -1, 'invalid handle snapshot')
 
@@ -156,10 +156,12 @@ assert(Math.abs(snapshot(h).scale - 0.9) < 1e-9, 'zoom scale 0.9')
 e.tactics_stop_go(h)
 assert((snapshot(h).flags & 64) !== 0, 'paused flag')
 
-// Editor: click two points then press 'n'.
+// Editor de wires (opción «Crear wires»): click dos puntos y pulsar 'n'.
+e.tactics_set_option(h, 7, 1)
 e.tactics_canvas_click(h, 100, 100)
 e.tactics_canvas_click(h, 200, 100)
 e.tactics_key_press(h, 110)
+e.tactics_set_option(h, 7, 0)
 const sEdit = snapshot(h)
 assert(sEdit.totalTokens === 215, 'wire added by editor, got ' + sEdit.totalTokens)
 assert(sEdit.selectedId.startsWith('wiretoken'), 'editor selects new wire: ' + sEdit.selectedId)
@@ -221,6 +223,7 @@ e.tactics_set_edit_mode(hEj, 0)
 assert((snapshot(hEj).flags & 128) === 0, 'edit mode off')
 assert(e.tactics_free(hEj) === 1, 'free ejemplo')
 
+
 const generalText = readFileSync(join(root, 'scenes/general.json'), 'utf8')
 const hGen = withBytes(generalText, (p, len) => e.tactics_scene_new(p, len, 0))
 assert(hGen !== 0n, 'general json handle')
@@ -230,8 +233,74 @@ const sGen = snapshot(hGen)
 assert(sGen.totalTokens === 213 && sGen.selectedId === 'one', 'general json loads 213 tokens')
 assert(e.tactics_free(hGen) === 1, 'free general json')
 
+
+// Escena del tanque: piezas jerárquicas, giro por ABI y disparo desde la boca.
+const tankText = readFileSync(join(root, 'scenes/tanque.json'), 'utf8')
+const hTank = withBytes(tankText, (p, len) => e.tactics_scene_new(p, len, 0))
+assert(hTank !== 0n, 'tanque handle')
+e.tactics_resize(hTank, 800, 600)
+assert(e.tactics_tick(hTank, 20) === 1, 'tanque tick')
+const tankScene = JSON.parse(sceneJson(hTank))
+const tankDoc = tankScene.tokens.find((t) => t.id === 'tank')
+const partByName = (parts, name) => parts.find((p) => p.name === name)
+const turretOf = (parts) => partByName(parts, 'turret')
+assert(tankDoc.parts.length === 3, 'tanque parts 3, got ' + tankDoc.parts.length)
+assert(partByName(tankDoc.parts, 'barrel').parent === 'turret', 'barrel parent turret')
+assert(turretOf(tankDoc.parts).control === 'turret', 'turret control')
+assert(partByName(tankDoc.parts, 'morro').parent === null, 'nose hangs from the hull')
+assert(partByName(tankDoc.parts, 'barrel').muzzle.x === 70, 'barrel muzzle')
+const rootBefore = JSON.stringify(tankDoc.points)
+assert(withBytes('tank', (p, len) => e.tactics_part_rotate(hTank, p, len, 0.5)) === 1, 'part rotate')
+const rotated = JSON.parse(sceneJson(hTank)).tokens.find((t) => t.id === 'tank')
+assert(Math.abs(turretOf(rotated.parts).rot - 0.5) < 1e-9, 'turret rot 0.5, got ' + turretOf(rotated.parts).rot)
+assert(JSON.stringify(rotated.points) === rootBefore, 'chassis points unchanged by turret rotation')
+assert(withBytes('ghost', (p, len) => e.tactics_part_rotate(hTank, p, len, 0.1)) === 0, 'part rotate unknown token')
+const tankBeforeFire = snapshot(hTank).totalTokens
+e.tactics_key_down(hTank, 32)
+assert(e.tactics_tick(hTank, 40) === 1, 'tanque fire tick')
+assert(e.tactics_tick(hTank, 60) === 1, 'tanque tick after fire')
+const tankAfterFire = snapshot(hTank).totalTokens
+assert(tankAfterFire === tankBeforeFire + 1, 'tanque fires a bullet, got ' + tankAfterFire)
+e.tactics_key_up(hTank, 32)
+assert(e.tactics_free(hTank) === 1, 'free tanque')
+
+// Ratón: apuntar la torreta y puerta del editor de vértices.
+const hAim = withBytes(tankText, (p, len) => e.tactics_scene_new(p, len, 0))
+assert(hAim !== 0n, 'aim handle')
+e.tactics_resize(hAim, 800, 600)
+e.tactics_tick(hAim, 20)
+const camAim = snapshot(hAim)
+const turretTarget = 200 - camAim.camX
+e.tactics_aim(hAim, turretTarget, 300 - camAim.camY + 200, 1)
+e.tactics_tick(hAim, 40)
+e.tactics_tick(hAim, 60)
+const aimedOnce = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
+assert(Math.abs(aimedOnce) > 0, 'aim turns the turret, got ' + aimedOnce)
+for (let i = 0; i < 60; i++) e.tactics_tick(hAim, 60 + i)
+const aimed = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
+e.tactics_aim(hAim, 0, 0, 0)
+const beforeStop = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
+e.tactics_tick(hAim, 200)
+const afterStop = turretOf(JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts).rot
+assert(Math.abs(afterStop - beforeStop) < 1e-9, 'aim stops on release')
+assert(aimed >= aimedOnce, 'aim keeps turning the same way')
+// Puerta de «Crear wires»: apagada, el clic no añade vértices.
+const tokensBeforeClick = snapshot(hAim).totalTokens
+e.tactics_canvas_click(hAim, 100, 100)
+e.tactics_key_press(hAim, 110)
+assert(snapshot(hAim).totalTokens === tokensBeforeClick, 'clicks do not create wires when disabled')
+e.tactics_set_option(hAim, 7, 1)
+assert((snapshot(hAim).flags & 256) !== 0, 'wire creation flag')
+e.tactics_canvas_click(hAim, 100, 100)
+e.tactics_key_press(hAim, 110)
+assert(snapshot(hAim).totalTokens === tokensBeforeClick + 1, 'wire created when enabled')
+e.tactics_set_option(hAim, 7, 0)
+assert((snapshot(hAim).flags & 256) === 0, 'wire creation flag off')
+assert(e.tactics_free(hAim) === 1, 'free aim')
+
+
 assert(e.tactics_free(h) === 1, 'free h')
 assert(e.tactics_free(h) === 0, 'double free returns 0')
 e.blood_free(scratch, scratchCap)
 
-console.log('ok wasm smoke: general=213 tokens, render commands=' + r0.cmdCount + ', rect=3, scenes/editor ok')
+console.log('ok wasm smoke: general=213 tokens, render commands=' + r0.cmdCount + ', rect=3, tanque=piezas, scenes/editor ok')

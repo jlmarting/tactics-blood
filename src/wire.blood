@@ -66,35 +66,59 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
     let rad_delta = (t.last_rad - res.rad) * -1.0
     let c = std.f64.cos(rad_delta)
     let s = std.f64.sin(rad_delta)
-    let nx = res.x
-    let ny = res.y
-    t.x = nx
-    t.y = ny
+    // El giro se compone sobre el centro ANTERIOR y después se traslada: rotar sobre el
+    // centro nuevo y volver a sumar el desplazamiento desacoplaba el casco de `x,y`.
+    let ox = t.x
+    let oy = t.y
+    t.x = res.x
+    t.y = res.y
     t.rad = res.rad
+    // El desplazamiento aplicado a los vértices es el del centro redondeado, no `res.dx`:
+    // si no, el casco y `x,y` derivan el uno del otro ~0,5 px por paso.
+    let dx = res.x - ox
+    let dy = res.y - oy
     let i: u64 = 0
     while i < t.points.len() {
-        let px = t.points[i].x
-        let py = t.points[i].y
-        let rx = round_coord(px - t.x)
-        let ry = round_coord(py - t.y)
-        let tx = t.x + (c * rx) - (s * ry) + res.dx
-        let ty = t.y + (s * rx) + (c * ry) + res.dy
-        t.points[i].x = tx
-        t.points[i].y = ty
+        let rx = t.points[i].x - ox
+        let ry = t.points[i].y - oy
+        t.points[i].x = ox + (c * rx) - (s * ry) + dx
+        t.points[i].y = oy + (s * rx) + (c * ry) + dy
         i += 1
     }
+    // Las piezas de primer nivel viven en el mismo sistema que los puntos: giran y se
+    // trasladan con el chasis, igual que los vértices.
+    let k: u64 = 0
+    while k < t.parts.len() {
+        if t.parts[k].parent < 0i64 {
+            let rx = t.parts[k].pivot.x - ox
+            let ry = t.parts[k].pivot.y - oy
+            t.parts[k].pivot.x = ox + (c * rx) - (s * ry) + dx
+            t.parts[k].pivot.y = oy + (s * rx) + (c * ry) + dy
+        }
+        k += 1
+    }
+    t.parts_angle += rad_delta
     t.last_rad = t.rad
+}
+
+/// Restores the last valid pose captured before a move: hull, pieces and accumulated turn.
+/// Única fuente de verdad para el rollback: la usan `wire_move` y el render.
+pub fn wire_restore_backup(mut t: Token) -> bool {
+    if !t.bk_valid { return false }
+    t.x = t.bk_x
+    t.y = t.bk_y
+    t.rad = t.bk_rad
+    t.last_rad = t.bk_rad
+    t.points = t.bk_points.clone()
+    t.parts = t.bk_parts.clone()
+    t.parts_angle = t.bk_parts_angle
+    true
 }
 
 /// Port of `WireToken.move`: backup for the disabled-draw restore, then move + rotate points.
 pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
     if !t.config_enabled {
-        if t.bk_valid {
-            t.x = t.bk_x
-            t.y = t.bk_y
-            t.rad = t.bk_rad
-            t.points = t.bk_points.clone()
-        }
+        let _ = wire_restore_backup(mut t)
         t.config_enabled = true
         return MoveResult { x: t.x, y: t.y, dx: 0.0, dy: 0.0, rad: t.rad, displ: 0.0 }
     }
@@ -103,13 +127,41 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
     t.bk_y = t.y
     t.bk_rad = t.rad
     t.bk_points = t.points.clone()
+    t.bk_parts = t.parts.clone()
+    t.bk_parts_angle = t.parts_angle
     let res = cursor_move(t.x, t.y, t.rad, t.grad, displ, cmd)
     wire_apply_move(mut t, res)
     res
 }
 
+/// Aristas de colisión del wire: el casco y las aristas de todas sus piezas en mundo.
+pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
+    let out = wire_vectors(t)
+    let i: u64 = 0
+    while i < t.parts.len() {
+        let pts = part_world_points(t, i)
+        let n = pts.len()
+        let closed = t.parts[i].closed
+        let count = if n > 1u64 {
+            if closed { n } else { n - 1u64 }
+        } else {
+            0u64
+        }
+        let e: u64 = 0
+        while e < count {
+            let next = if e + 1u64 >= n { 0u64 } else { e + 1u64 }
+            let v = Vector.new("${t.id}_p${i}_$e", pts[e].x, pts[e].y, pts[next].x, pts[next].y)
+            v.color = t.parts[i].color
+            out.push(move v)
+            e += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
 pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
-    if !t.config_enabled || !c.enabled { return false }
+    if !t.config_enabled || !c.enabled || !t.solid { return false }
     let n = t.points.len()
     if n == 0 { return false }
     let i: u64 = 0
@@ -128,13 +180,96 @@ pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
         }
         i += 1
     }
+    // Un colisionador cuyo centro cae dentro del área también colisiona (sin cruzar aristas).
+    if wire_shape_contains(t, Pt { x: c.x, y: c.y }) { return true }
+    // Las piezas también chocan: el morro o el cañón no deben atravesar nada.
+    let k: u64 = 0
+    while k < t.parts.len() {
+        let pts = part_world_points(t, k)
+        let pn = pts.len()
+        let closed = t.parts[k].closed
+        let count = if pn > 1u64 {
+            if closed { pn } else { pn - 1u64 }
+        } else {
+            0u64
+        }
+        let e: u64 = 0
+        while e < count {
+            let next = if e + 1u64 >= pn { 0u64 } else { e + 1u64 }
+            if segment_circle_hit(pts[e], pts[next], c.x, c.y, c.radius) { return true }
+            e += 1u64
+        }
+        k += 1u64
+    }
+    false
+}
+
+/// Punto dentro de un polígono (ray casting). Exige polígono cerrado.
+priv fn polygon_contains(pts: [Pt], closed: bool, p: Pt) -> bool {
+    let n = pts.len()
+    if n < 3u64 || !closed { return false }
+    let inside = false
+    let j = n - 1u64
+    let i: u64 = 0
+    while i < n {
+        let a = pts[i]
+        let b = pts[j]
+        if (a.y > p.y) != (b.y > p.y) {
+            let xint = ((b.x - a.x) * (p.y - a.y) / (b.y - a.y)) + a.x
+            if p.x < xint { inside = !inside }
+        }
+        j = i
+        i += 1u64
+    }
+    inside
+}
+
+/// ¿Cae el punto dentro del área de la forma (casco o cualquier pieza)?
+pub fn wire_shape_contains(t: Token, p: Pt) -> bool {
+    if polygon_contains(t.points, t.closed, p) { return true }
+    let k: u64 = 0
+    while k < t.parts.len() {
+        let pts = part_world_points(t, k)
+        if polygon_contains(pts, t.parts[k].closed, p) { return true }
+        k += 1u64
+    }
+    false
+}
+
+priv fn wire_vertices_inside(inner: Token, outer: Token) -> bool {
+    for p in inner.points {
+        if wire_shape_contains(outer, p) { return true }
+    }
+    let k: u64 = 0
+    while k < inner.parts.len() {
+        for p in part_world_points(inner, k) {
+            if wire_shape_contains(outer, p) { return true }
+        }
+        k += 1u64
+    }
+    false
+}
+
+/// ¿Comparten área dos wires? Cubre el cruce de aristas **y** la contención (sin cruces).
+pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
+    if !a.config_enabled || !b.config_enabled || !a.solid || !b.solid { return false }
+    let va = wire_shape_vectors(a)
+    let vb = wire_shape_vectors(b)
+    for i in 0..va.len() {
+        for j in 0..vb.len() {
+            if va[i].intersection(vb[j]) is .Some(_) { return true }
+        }
+    }
+    if wire_vertices_inside(a, b) { return true }
+    if wire_vertices_inside(b, a) { return true }
     false
 }
 
 pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
     let result: Vec<Pt> = []
-    let va = wire_vectors(a)
-    let vb = wire_vectors(b)
+    if !a.solid || !b.solid { return result }
+    let va = wire_shape_vectors(a)
+    let vb = wire_shape_vectors(b)
     for i in 0..va.len() {
         for j in 0..vb.len() {
             if va[i].intersection(vb[j]) is .Some(p) {
@@ -147,11 +282,6 @@ pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
 
 /// Collision-checked wire movement with rollback; returns collisions by blocker id.
 pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [ColliderRef]) -> (bool, Vec<str>) {
-    let old_x = t.x
-    let old_y = t.y
-    let old_rad = t.rad
-    let old_last = t.last_rad
-    let old_points = t.points.clone()
     let _ = wire_move(mut t, cmd, displ)
     let collisions: Vec<str> = []
     for b in blockers {
@@ -160,11 +290,8 @@ pub fn wire_move_with_collision(mut t: Token, cmd: u8, displ: f64, blockers: [Co
         }
     }
     if collisions.len() > 0 {
-        t.x = old_x
-        t.y = old_y
-        t.rad = old_rad
-        t.last_rad = old_last
-        t.points = old_points
+        // `wire_move` dejó el backup en la pose previa: hull y piezas vuelven juntos.
+        let _ = wire_restore_backup(mut t)
         return (false, collisions)
     }
     (true, collisions)
@@ -258,4 +385,19 @@ test "rectangle inside and collision" {
     assert !rectangle_is_collisioning(r, other)
     let overlap = new_rectangle("x", 2.0, 2.0, 10.0, 10.0)
     assert rectangle_is_collisioning(r, overlap)
+}
+
+test "the wire centre stays on the hull centroid after moving" {
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(60.0, 60.0), Pt.new(140.0, 60.0), Pt.new(140.0, 140.0), Pt.new(60.0, 140.0)]
+    let i: u64 = 0
+    while i < 40u64 {
+        let _ = wire_move(mut t, CMD_UP, 5.0)
+        let _ = wire_move(mut t, CMD_LEFT, 0.0)
+        i += 1u64
+    }
+    let cx = (t.points[0].x + t.points[1].x + t.points[2].x + t.points[3].x) / 4.0
+    let cy = (t.points[0].y + t.points[1].y + t.points[2].y + t.points[3].y) / 4.0
+    assert std.f64.abs(cx - t.x) < 1.0e-9
+    assert std.f64.abs(cy - t.y) < 1.0e-9
 }

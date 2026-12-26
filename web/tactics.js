@@ -124,8 +124,6 @@ function bindTouchControls() {
   }
 }
 
-let lastTouchTap = 0
-let canvasTouchStart = null
 
 function readSnapshot() {
   ensureCap(4096)
@@ -297,6 +295,7 @@ const editor = {
   open: false,
   model: null,
   selectedId: '',
+  partIndex: 0,
   scenes: [],
   undo: [],
   redo: [],
@@ -349,6 +348,7 @@ function refreshEditor() {
 }
 
 function applySceneText(text, pushUndo = true) {
+  const cam = currentCamera()
   const before = editor.model ? JSON.stringify(editor.model) : null
   const nh = withUtf8(text, (ptr, len) => wasm.tactics_scene_new(ptr, len, performance.now()))
   if (!nh) {
@@ -359,6 +359,7 @@ function applySceneText(text, pushUndo = true) {
   handle = nh
   if (editor.open) wasm.tactics_set_edit_mode(handle, 1)
   applyResize()
+  restoreCamera(cam)
   if (pushUndo && before) {
     editor.undo.push(before)
     if (editor.undo.length > 60) editor.undo.shift()
@@ -369,8 +370,24 @@ function applySceneText(text, pushUndo = true) {
   return true
 }
 
+function currentCamera() {
+  const s = lastSnapshot || readSnapshot()
+  return s ? { x: s.camX, y: s.camY } : null
+}
+
+// tactics_scene_new crea un World nuevo: la cámara vuelve al centro por defecto.
+// Se restaura para no perder el encuadre en cada edición.
+function restoreCamera(cam) {
+  if (!cam || !wasm || !handle) return
+  const s = updateUI()
+  const dx = cam.x - s.camX
+  const dy = cam.y - s.camY
+  if (dx !== 0 || dy !== 0) wasm.tactics_pan_camera(handle, dx, dy)
+}
+
 function commitEditor(mutator, okMessage = '') {
   if (!editor.model) return false
+  const cam = currentCamera()
   const before = JSON.stringify(editor.model)
   try { mutator(editor.model) } catch (err) {
     setEditorStatus('Cambio inválido: ' + err.message, true)
@@ -388,6 +405,7 @@ function commitEditor(mutator, okMessage = '') {
   handle = nh
   if (editor.open) wasm.tactics_set_edit_mode(handle, 1)
   applyResize()
+  restoreCamera(cam)
   editor.undo.push(before)
   if (editor.undo.length > 60) editor.undo.shift()
   editor.redo = []
@@ -408,6 +426,7 @@ function selectEditorToken(id, center = true) {
   if (!ok) return
   editor.selectedId = id
   editor.model.selected = id
+  editor.partIndex = 0
   if (center) wasm.tactics_center_camera(handle)
   refreshEditor()
 }
@@ -494,6 +513,12 @@ function duplicateEditorToken() {
   copy.x = (copy.x || 0) + 30
   copy.y = (copy.y || 0) + 30
   if (Array.isArray(copy.points)) copy.points = copy.points.map((p) => ({ x: p.x + 30, y: p.y + 30 }))
+  // Los pivotes de primer nivel están en coordenadas de mundo: se desplazan con el token.
+  if (Array.isArray(copy.parts)) {
+    copy.parts = copy.parts.map((p) => (p.parent
+      ? p
+      : { ...p, pivot: { x: (p.pivot?.x || 0) + 30, y: (p.pivot?.y || 0) + 30 } }))
+  }
   editor.selectedId = copy.id
   commitEditor((m) => { m.tokens.push(copy); m.selected = copy.id }, 'Duplicado ' + t.id + ' → ' + copy.id)
 }
@@ -586,6 +611,156 @@ function mutateTokenField(key, value) {
   }, key + ' actualizado')
 }
 
+function parsePoints(text) {
+  const pts = []
+  for (const line of String(text).split(/\r?\n/)) {
+    const s = line.trim()
+    if (!s) continue
+    const parts = s.split(/[,\s]+/).filter((x) => x.length > 0)
+    if (parts.length !== 2) { setEditorStatus('Punto inválido: ' + line, true); refreshEditor(); return null }
+    const px = Number(parts[0])
+    const py = Number(parts[1])
+    if (!Number.isFinite(px) || !Number.isFinite(py)) { setEditorStatus('Punto inválido: ' + line, true); refreshEditor(); return null }
+    pts.push({ x: px, y: py })
+  }
+  return pts
+}
+
+// Espejo de W_part en Blood: sirve para resaltar la pieza en el canvas del editor.
+function rotateLocal(p, angle) {
+  const c = Math.cos(angle)
+  const s = Math.sin(angle)
+  return { x: c * p.x - s * p.y, y: s * p.x + c * p.y }
+}
+
+function partWorldFrame(tok, index) {
+  const parts = (tok && Array.isArray(tok.parts)) ? tok.parts : []
+  const p = parts[index]
+  if (!p) return null
+  const parentIndex = p.parent ? parts.findIndex((q) => q.name === p.parent) : -1
+  const pivot = p.pivot || { x: 0, y: 0 }
+  let origin
+  let angle
+  if (parentIndex < 0) {
+    const c = { x: tok.x || 0, y: tok.y || 0 }
+    const r = rotateLocal({ x: pivot.x - c.x, y: pivot.y - c.y }, tok.rad || 0)
+    origin = { x: c.x + r.x, y: c.y + r.y }
+    angle = tok.rad || 0
+  } else {
+    const pf = partWorldFrame(tok, parentIndex)
+    if (!pf) return null
+    const r = rotateLocal(pivot, pf.angle)
+    origin = { x: pf.x + r.x, y: pf.y + r.y }
+    angle = pf.angle
+  }
+  return { x: origin.x, y: origin.y, angle: angle + (p.rot || 0) }
+}
+
+function partWorldPoints(tok, index) {
+  const parts = (tok && Array.isArray(tok.parts)) ? tok.parts : []
+  const p = parts[index]
+  const f = partWorldFrame(tok, index)
+  if (!p || !f) return []
+  return (p.points || []).map((q) => {
+    const r = rotateLocal(q, f.angle)
+    return { x: f.x + r.x, y: f.y + r.y }
+  })
+}
+
+function uniquePartName(parts) {
+  let n = parts.length + 1
+  const names = new Set(parts.map((p) => p.name))
+  while (names.has('part_' + n)) n += 1
+  return 'part_' + n
+}
+
+function mutatePart(index, patch) {
+  const id = editor.selectedId
+  commitEditor((m) => {
+    const tok = m.tokens.find((x) => x.id === id)
+    if (!tok || !Array.isArray(tok.parts)) return
+    tok.parts = tok.parts.map((p, i) => (i === index ? { ...p, ...patch } : p))
+  }, 'pieza actualizada')
+}
+
+function removePart(index) {
+  const id = editor.selectedId
+  commitEditor((m) => {
+    const tok = m.tokens.find((x) => x.id === id)
+    if (!tok || !Array.isArray(tok.parts)) return
+    tok.parts = tok.parts.filter((_, i) => i !== index)
+  }, 'pieza eliminada')
+}
+
+function renderPartsProps(root, t) {
+  const parts = Array.isArray(t.parts) ? t.parts : []
+  const head = document.createElement('div')
+  head.className = 'ed-parts-head'
+  const title = document.createElement('span')
+  title.textContent = 'Piezas (' + parts.length + ')'
+  const add = document.createElement('button')
+  add.type = 'button'
+  add.textContent = '+ pieza'
+  add.onclick = () => {
+    editor.partIndex = parts.length
+    mutateTokenField('parts', [...parts, {
+      name: uniquePartName(parts),
+      parent: null,
+      pivot: { x: t.x || 0, y: t.y || 0 },
+      rot: 0,
+      points: [],
+      closed: true,
+      control: 'none',
+    }])
+  }
+  head.append(title, add)
+  root.appendChild(head)
+  parts.forEach((p, i) => renderPartProps(root, t, parts, p, i))
+}
+
+function renderPartProps(root, t, parts, p, i) {
+  const box = document.createElement('div')
+  box.className = 'ed-part' + (i === editor.partIndex ? ' selected' : '')
+  const head = document.createElement('button')
+  head.type = 'button'
+  head.className = 'ed-part-head'
+  head.textContent = (p.name || '(sin nombre)') + (p.parent ? ' · hijo de ' + p.parent : ' · raíz')
+  head.onclick = () => { editor.partIndex = i; refreshEditor() }
+  box.appendChild(head)
+  if (i !== editor.partIndex) { root.appendChild(box); return }
+  textInput(box, 'nombre', p.name, (v) => mutatePart(i, { name: v.trim() }))
+  const parentOptions = [{ value: '', label: '— raíz (chasis)' }]
+  for (const q of parts) {
+    if (q.name !== p.name) parentOptions.push({ value: q.name, label: q.name })
+  }
+  selectInput(box, 'padre', p.parent || '', parentOptions, (v) => mutatePart(i, { parent: v || null }))
+  const pivot = p.pivot || { x: 0, y: 0 }
+  numberInput(box, 'pivote x', pivot.x, (v) => mutatePart(i, { pivot: { x: v, y: pivot.y } }))
+  numberInput(box, 'pivote y', pivot.y, (v) => mutatePart(i, { pivot: { x: pivot.x, y: v } }))
+  numberInput(box, 'giro', p.rot || 0, (v) => mutatePart(i, { rot: v }))
+  textInput(box, 'color', p.color || 'white', (v) => mutatePart(i, { color: v.trim() || 'white' }))
+  selectInput(box, 'control', p.control || 'none', [
+    { value: 'none', label: 'ninguno' },
+    { value: 'turret', label: 'torreta (Q/E)' },
+  ], (v) => mutatePart(i, { control: v }))
+  const muzzle = p.muzzle || null
+  checkInput(box, 'boca', !!muzzle, (v) => mutatePart(i, v ? { muzzle: { x: 20, y: 0 } } : { muzzle: null }))
+  if (muzzle) {
+    numberInput(box, 'boca x', muzzle.x, (v) => mutatePart(i, { muzzle: { x: v, y: muzzle.y } }))
+    numberInput(box, 'boca y', muzzle.y, (v) => mutatePart(i, { muzzle: { x: muzzle.x, y: v } }))
+  }
+  textAreaInput(box, 'points (x,y por línea)', (p.points || []).map((q) => `${q.x},${q.y}`).join('\n'), (v) => {
+    const pts = parsePoints(v)
+    if (pts) mutatePart(i, { points: pts })
+  })
+  const del = document.createElement('button')
+  del.type = 'button'
+  del.textContent = 'Eliminar pieza'
+  del.onclick = () => removePart(i)
+  box.appendChild(del)
+  root.appendChild(box)
+}
+
 function renderTokenProps() {
   const root = document.getElementById('editor-props')
   if (!root) return
@@ -649,9 +824,10 @@ function renderTokenProps() {
   if ('message' in t) textInput(root, 'message', t.message, (v) => mutateTokenField('message', v))
   if ('msg' in t) textAreaInput(root, 'msg (;; salto)', t.msg, (v) => mutateTokenField('msg', v))
   if ('color' in t) textInput(root, 'color', t.color || '', (v) => mutateTokenField('color', v.trim() || 'white'))
-  for (const key of ['selectable', 'view_name', 'sub', 'collider_enabled', 'closed', 'radial']) {
+  for (const key of ['selectable', 'view_name', 'sub', 'collider_enabled', 'closed', 'radial', 'solid']) {
     if (key in t) checkInput(root, key, t[key], (v) => mutateTokenField(key, v))
   }
+  if (t.kind === 'wire') renderPartsProps(root, t)
 }
 
 function renderSceneProps() {
@@ -724,6 +900,7 @@ function openEditor() {
   document.body.classList.add('editor-open')
   wasm.tactics_set_edit_mode(handle, 1)
   editor.selectedId = ''
+  editor.partIndex = 0
   refreshEditor()
   setEditorStatus('Editor activo: clic selecciona, arrastrar mueve, arrastrar en vacío o botón derecho panea, rueda zoom.')
 }
@@ -759,7 +936,7 @@ function newEditorScene() {
 
 async function loadManifest() {
   try {
-    const resp = await fetch(new URL('../scenes/index.json', import.meta.url))
+    const resp = await fetch(new URL('../scenes/index.json', import.meta.url), { cache: 'no-cache' })
     if (!resp.ok) throw new Error('HTTP ' + resp.status)
     const data = await resp.json()
     editor.scenes = Array.isArray(data.scenes) ? data.scenes : []
@@ -785,7 +962,7 @@ async function loadManifestScene(id, pushUndo = true, announce = true) {
     return false
   }
   try {
-    const resp = await fetch(new URL('../' + sc.file, import.meta.url))
+    const resp = await fetch(new URL('../' + sc.file, import.meta.url), { cache: 'no-cache' })
     if (!resp.ok) throw new Error('HTTP ' + resp.status)
     const text = await resp.text()
     const ok = applySceneText(text, pushUndo)
@@ -1021,6 +1198,27 @@ function drawEditorOverlay() {
   ctx.lineWidth = 2
   ctx.strokeStyle = '#7df9ff'
   ctx.strokeRect(x, y, w, h)
+  const part = (t.kind === 'wire' && Array.isArray(t.parts)) ? t.parts[editor.partIndex] : null
+  if (part) {
+    const pts = partWorldPoints(t, editor.partIndex)
+    if (pts.length) {
+      ctx.setLineDash([])
+      ctx.lineWidth = 2
+      ctx.strokeStyle = '#ffd166'
+      ctx.beginPath()
+      ctx.moveTo((pts[0].x + s.camX) * scale, (pts[0].y + s.camY) * scale)
+      for (let i = 1; i < pts.length; i++) ctx.lineTo((pts[i].x + s.camX) * scale, (pts[i].y + s.camY) * scale)
+      if (part.closed !== false) ctx.closePath()
+      ctx.stroke()
+      const f = partWorldFrame(t, editor.partIndex)
+      if (f) {
+        ctx.strokeStyle = '#ff6b6b'
+        ctx.beginPath()
+        ctx.arc((f.x + s.camX) * scale, (f.y + s.camY) * scale, 5, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+    }
+  }
   ctx.restore()
 }
 
@@ -1038,6 +1236,7 @@ function bindUI() {
   bindFlag('collision', 4)
   bindFlag('ids', 5)
   bindFlag('debug', 6)
+  bindFlag('wireCreate', 7)
 
   const stop = get('stopAutomat')
   if (stop) stop.onclick = () => { wasm.tactics_stop_go(handle); stop.blur() }
@@ -1124,31 +1323,63 @@ function pressCode(e) {
   return code || 0
 }
 
+function isTypingTarget(el) {
+  if (!el) return false
+  const tag = (el.tagName || '').toLowerCase()
+  return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true
+}
+
+function wireCreationOn() {
+  const s = lastSnapshot || readSnapshot()
+  return !!(s && (s.flags & 256))
+}
+
+function canvasPointFromEvent(e) {
+  const rect = canvas.getBoundingClientRect()
+  const s = lastSnapshot || readSnapshot()
+  const scale = (s && s.scale) || 1
+  return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale }
+}
+
+// Clic sobre el campo de batalla: con «Crear wires» añade un vértice; si no, la torreta
+// apunta al puntero mientras se mantiene pulsado (el motor gira por tick).
+function bindPointerAim() {
+  let aimPointer = null
+  canvas.addEventListener('pointerdown', (e) => {
+    if (editor.open || (e.button !== undefined && e.button !== 0)) return
+    if (wireCreationOn()) {
+      canvasClickAt(e.clientX, e.clientY)
+      return
+    }
+    aimPointer = e.pointerId
+    const p = canvasPointFromEvent(e)
+    wasm.tactics_aim(handle, p.x, p.y, 1)
+    try { canvas.setPointerCapture(e.pointerId) } catch (_) {}
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    if (editor.open || aimPointer !== e.pointerId || !wasm) return
+    const p = canvasPointFromEvent(e)
+    wasm.tactics_aim(handle, p.x, p.y, 1)
+  })
+  const stopAim = (e) => {
+    if (aimPointer === null || (e && e.pointerId !== undefined && e.pointerId !== aimPointer)) return
+    aimPointer = null
+    if (wasm) wasm.tactics_aim(handle, 0, 0, 0)
+  }
+  canvas.addEventListener('pointerup', stopAim)
+  canvas.addEventListener('pointercancel', stopAim)
+  canvas.addEventListener('pointerleave', stopAim)
+}
+
 function bindInput() {
-  document.onkeydown = (e) => wasm.tactics_key_down(handle, downCode(e))
+  // WASD/flechas mueven, Q/E giran la torreta: todo lo resuelve el motor cada tick.
+  document.onkeydown = (e) => {
+    if (isTypingTarget(e.target)) return
+    wasm.tactics_key_down(handle, downCode(e))
+  }
   document.onkeyup = (e) => wasm.tactics_key_up(handle, downCode(e))
   document.addEventListener('keypress', (e) => wasm.tactics_key_press(handle, pressCode(e)))
-  canvas.addEventListener('click', (e) => {
-    if (editor.open) return
-    if (Date.now() - lastTouchTap < 600) return
-    canvasClickAt(e.clientX, e.clientY)
-  })
-  canvas.addEventListener('pointerdown', (e) => {
-    if (editor.open || e.pointerType !== 'touch') return
-    canvasTouchStart = { id: e.pointerId, x: e.clientX, y: e.clientY }
-  })
-  canvas.addEventListener('pointerup', (e) => {
-    if (editor.open || e.pointerType !== 'touch' || !canvasTouchStart || canvasTouchStart.id !== e.pointerId) return
-    const dx = e.clientX - canvasTouchStart.x
-    const dy = e.clientY - canvasTouchStart.y
-    canvasTouchStart = null
-    if (dx * dx + dy * dy > 144) return
-    lastTouchTap = Date.now()
-    canvasClickAt(e.clientX, e.clientY)
-  })
-  canvas.addEventListener('pointercancel', (e) => {
-    if (canvasTouchStart && canvasTouchStart.id === e.pointerId) canvasTouchStart = null
-  })
+  bindPointerAim()
   window.onresize = () => applyResize()
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => applyResize())
 }
@@ -1169,7 +1400,7 @@ function frame() {
 }
 
 async function main() {
-  const resp = await fetch(new URL('../tactics.wasm', import.meta.url))
+  const resp = await fetch(new URL('../tactics.wasm', import.meta.url), { cache: 'no-cache' })
   const bytes = await resp.arrayBuffer()
   const { instance } = await WebAssembly.instantiate(bytes, {})
   wasm = instance.exports
