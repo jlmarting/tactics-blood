@@ -941,3 +941,32 @@ test "shooter without pieces keeps the 65px offset" {
     let b = w.tokens[1]
     assert b.x == 65.0 && b.y == 0.0
 }
+
+test "the chassis keeps its pieces mounted in the engine loop" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 400.0, 300.0)
+    t.points = [Pt.new(300.0, 258.0), Pt.new(500.0, 258.0), Pt.new(500.0, 342.0), Pt.new(300.0, 342.0)]
+    t.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(500.0, 300.0)
+        points: [Pt.new(0.0, -10.0)]
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_LEFT)
+    let i: u64 = 0
+    while i < 120u64 {
+        resolver(mut w)
+        i += 1u64
+    }
+    let mid = Pt {
+        x: (w.tokens[0].points[1].x + w.tokens[0].points[2].x) / 2.0
+        y: (w.tokens[0].points[1].y + w.tokens[0].points[2].y) / 2.0
+    }
+    let d1 = piece_distance(w.tokens[0], 0u64, mid)
+    let rad = piece_distance(w.tokens[0], 0u64, Pt.new(w.tokens[0].x, w.tokens[0].y))
+    assert std.f64.abs(rad - 100.0) < 0.0001
+    // El pivote está pegado al punto medio de la arista derecha: debe seguir ahí siempre.
+    assert d1 < 0.0001
+}

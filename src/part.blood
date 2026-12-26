@@ -170,11 +170,11 @@ pub fn part_muzzle(t: Token, i: u64) -> Option<Frame> {
     .Some(Frame { x: f.x + r.x, y: f.y + r.y, angle: f.angle })
 }
 
-/// Distancia entre el punto de anclaje de una pieza y otro punto del mundo.
+/// Distancia entre el pivote (ancla) de una pieza y otro punto del mundo.
 priv fn piece_distance(t: Token, i: u64, p: Pt) -> f64 {
-    let w = part_world_points(t, i)[0]
-    let dx = w.x - p.x
-    let dy = w.y - p.y
+    let f = part_frame(t, i)
+    let dx = f.x - p.x
+    let dy = f.y - p.y
     std.f64.sqrt((dx * dx) + (dy * dy))
 }
 
@@ -336,4 +336,25 @@ test "duplicating a token translates the piece pivots" {
     t.parts.push(Part { name: "turret", parent: -1i64, pivot: Pt.new(100.0, 100.0), points: [] })
     translate_token(mut t, 30.0, 30.0)
     assert near(t.parts[0].pivot.x, 130.0) && near(t.parts[0].pivot.y, 130.0)
+}
+
+test "the front piece does not drift after many turns" {
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(60.0, 60.0), Pt.new(140.0, 60.0), Pt.new(140.0, 140.0), Pt.new(60.0, 140.0)]
+    t.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(140.0, 100.0)
+        points: [Pt.new(0.0, -10.0), Pt.new(20.0, 0.0), Pt.new(0.0, 10.0)]
+    })
+    let d0 = piece_distance(t, 0u64, t.points[0])
+    let i: u64 = 0
+    while i < 200u64 {
+        let _ = wire_move(mut t, CMD_LEFT, 0.0)
+        i += 1u64
+    }
+    let d1 = piece_distance(t, 0u64, t.points[0])
+    // El casco redondea sus vértices en cada paso (paridad con el original); el pivote ya no
+    // redondea, así que sólo queda ese ruido sub-píxel, no una deriva acumulada.
+    assert std.f64.abs(d1 - d0) < 0.5
 }

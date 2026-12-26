@@ -936,7 +936,7 @@ function newEditorScene() {
 
 async function loadManifest() {
   try {
-    const resp = await fetch(new URL('../scenes/index.json', import.meta.url))
+    const resp = await fetch(new URL('../scenes/index.json', import.meta.url), { cache: 'no-cache' })
     if (!resp.ok) throw new Error('HTTP ' + resp.status)
     const data = await resp.json()
     editor.scenes = Array.isArray(data.scenes) ? data.scenes : []
@@ -962,7 +962,7 @@ async function loadManifestScene(id, pushUndo = true, announce = true) {
     return false
   }
   try {
-    const resp = await fetch(new URL('../' + sc.file, import.meta.url))
+    const resp = await fetch(new URL('../' + sc.file, import.meta.url), { cache: 'no-cache' })
     if (!resp.ok) throw new Error('HTTP ' + resp.status)
     const text = await resp.text()
     const ok = applySceneText(text, pushUndo)
@@ -1400,7 +1400,7 @@ function frame() {
 }
 
 async function main() {
-  const resp = await fetch(new URL('../tactics.wasm', import.meta.url))
+  const resp = await fetch(new URL('../tactics.wasm', import.meta.url), { cache: 'no-cache' })
   const bytes = await resp.arrayBuffer()
   const { instance } = await WebAssembly.instantiate(bytes, {})
   wasm = instance.exports

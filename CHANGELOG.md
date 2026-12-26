@@ -74,6 +74,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
+- Las piezas ya no se despegan del casco al girar: `wire_apply_move` rotaba los vértices de un
+  wire redondeándolos a entero en el sistema que gira, lo que deformaba el polígono y lo
+  alejaba de su centro (hasta 35 px en 480 pasos); el pivote del morro quedaba fuera mientras
+  el casco encogía. Ahora la rotación es exacta y el pivote acompaña al casco (0 px).
 - El editor de escenas recreaba el `World` en cada cambio (`tactics_scene_new`) y la cámara
   volvía al centro por defecto (500, 500), sacando de vista el token editado. El host ahora
   conserva el encuadre tras cada edición, importación y deshacer/rehacer.

@@ -75,8 +75,10 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
     while i < t.points.len() {
         let px = t.points[i].x
         let py = t.points[i].y
-        let rx = round_coord(px - t.x)
-        let ry = round_coord(py - t.y)
+        // Sin redondeo: redondear los vértices en el sistema que gira los deforma y los
+        // aleja del centro (el morro se despegaba del casco tras muchos giros).
+        let rx = px - t.x
+        let ry = py - t.y
         let tx = t.x + (c * rx) - (s * ry) + res.dx
         let ty = t.y + (s * rx) + (c * ry) + res.dy
         t.points[i].x = tx
@@ -90,8 +92,9 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
         if t.parts[k].parent < 0i64 {
             let vx = t.parts[k].pivot.x
             let vy = t.parts[k].pivot.y
-            let rx = round_coord(vx - t.x)
-            let ry = round_coord(vy - t.y)
+            // Sin redondeo: el pivote conserva precisión y no acumula deriva al girar.
+            let rx = vx - t.x
+            let ry = vy - t.y
             t.parts[k].pivot.x = t.x + (c * rx) - (s * ry) + res.dx
             t.parts[k].pivot.y = t.y + (s * rx) + (c * ry) + res.dy
         }
