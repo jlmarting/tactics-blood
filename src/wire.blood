@@ -135,6 +135,25 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
 }
 
 /// Aristas de colisión del wire: el casco y las aristas de todas sus piezas en mundo.
+/// Radio del círculo que engloba el casco y todas las piezas, con centro en el token.
+/// Es el prefiltro de colisión: si dos círculos no se tocan, no hay colisión posible.
+pub fn wire_bound_radius(t: Token) -> f64 {
+    let r = 0.0
+    for p in t.points {
+        let d = ((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y))
+        if d > r { r = d }
+    }
+    let k: u64 = 0
+    while k < t.parts.len() {
+        for p in part_world_points(t, k) {
+            let d = ((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y))
+            if d > r { r = d }
+        }
+        k += 1u64
+    }
+    std.f64.sqrt(r)
+}
+
 pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
     let out = wire_vectors(t)
     let i: u64 = 0
@@ -400,4 +419,27 @@ test "the wire centre stays on the hull centroid after moving" {
     let cy = (t.points[0].y + t.points[1].y + t.points[2].y + t.points[3].y) / 4.0
     assert std.f64.abs(cx - t.x) < 1.0e-9
     assert std.f64.abs(cy - t.y) < 1.0e-9
+}
+
+test "wire bound radius covers the hull and its pieces" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(-100.0, -42.0), Pt.new(100.0, -42.0), Pt.new(100.0, 42.0), Pt.new(-100.0, 42.0)]
+    let r0 = wire_bound_radius(t)
+    assert std.f64.abs(r0 - 108.462) < 0.01
+    // una pieza cuyo vértice queda a 200 px del centro
+    t.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(100.0, 0.0)
+        points: [Pt.new(0.0, -40.0), Pt.new(100.0, 0.0), Pt.new(0.0, 40.0)]
+    })
+    assert std.f64.abs(wire_bound_radius(t) - 200.0) < 0.01
+    // al girar la pieza 90°, su vértice lejano cambia de sitio pero el radio sigue cubriéndolo
+    let _ = part_rotate(mut t, "morro", PI / 2.0)
+    assert wire_bound_radius(t) >= 140.0
+    let f = part_world_points(t, 0u64)
+    for p in f {
+        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
+        assert d <= wire_bound_radius(t) + 1.0e-9
+    }
 }
