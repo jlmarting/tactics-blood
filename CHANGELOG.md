@@ -74,6 +74,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
+- Las piezas no colisionaban: sólo los vértices del casco. `wire_shape_vectors` añade las
+  aristas de todas las piezas a la geometría de colisión (`wire_intersections` y
+  `wire_is_colliding_with`), de modo que el morro y el cañón ya no atraviesan otros wires ni
+  colisionadores, y son ellos los que detienen el token cuando sobresalen del casco.
 - Al rechazar un movimiento por colisión, el render restauraba el casco pero no las piezas (ni
   `parts_angle`), así que el morro y la torreta seguían su camino. Ahora `wire_restore_backup`
   es la única vía de rollback (usada por `wire_move`, `wire_move_with_collision` y el render) y

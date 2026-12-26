@@ -390,3 +390,23 @@ test "the render restore puts the pieces back with the hull" {
     assert std.f64.abs(w.tokens[0].parts[0].pivot.y - 100.0) < 1.0e-9
     assert std.f64.abs(w.tokens[0].parts_angle) < 1.0e-9
 }
+
+test "pieces take part in wire collision" {
+    let tank = new_wire("tank", 0.0, 0.0)
+    tank.points = [Pt.new(0.0, 0.0), Pt.new(40.0, 0.0), Pt.new(40.0, 40.0), Pt.new(0.0, 40.0)]
+    tank.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(40.0, 20.0)
+        points: [Pt.new(0.0, -10.0), Pt.new(40.0, 0.0), Pt.new(0.0, 10.0)]
+    })
+    // Un muro vertical a x=60: no toca el casco (0..40) pero sí el morro (40..80).
+    let wall = new_wire("wall", 0.0, 0.0)
+    wall.points = [Pt.new(60.0, -40.0), Pt.new(60.0, 80.0)]
+    wall.closed = false
+    assert wire_intersections(tank, wall).len() >= 1
+    let c = Collider { x: 70.0, y: 20.0, rad: 0.0, radius: 5.0, enabled: true, sub: false }
+    assert wire_is_colliding_with(tank, c)
+    let far = Collider { x: 200.0, y: 200.0, rad: 0.0, radius: 5.0, enabled: true, sub: false }
+    assert !wire_is_colliding_with(tank, far)
+}

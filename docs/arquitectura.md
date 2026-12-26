@@ -193,9 +193,14 @@ piezas y `parts_angle` juntos); la usan `wire_move`, `wire_move_with_collision` 
 el wire queda deshabilitado por intersección. Antes el render restauraba sólo los vértices y las
 piezas se iban por su lado al chocar.
 
-Límite declarado en fase 1: la colisión de un wire usa sólo los puntos de la raíz — la
-torreta no bloquea ni recibe impactos como entidad. Vida/daño por pieza y autoapuntado son
-fases 2 y 3 de la propuesta (`20261226a-tokens-jerarquicos-wireframe`).
+Colisión: `wire_shape_vectors` compone el casco **y las aristas de todas las piezas** en
+coordenadas de mundo, y es lo que usan `wire_intersections` (wire contra wire) y
+`wire_is_colliding_with` (wire contra colisionador). Así el morro o el cañón no atraviesan
+nada: una pieza que sobresale del casco detiene el token igual que un vértice del casco.
+
+Límite que queda: las piezas no tienen vida ni daño propio (fase 3); chocan, pero no reciben
+impactos como entidad. Autoapuntado y vida/daño por pieza son las fases 2 y 3 de la propuesta
+(`20261226a-tokens-jerarquicos-wireframe`).
 
 ## Controles táctiles (host)
 

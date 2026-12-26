@@ -137,6 +137,32 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
     res
 }
 
+/// Aristas de colisión del wire: el casco y las aristas de todas sus piezas en mundo.
+pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
+    let out = wire_vectors(t)
+    let i: u64 = 0
+    while i < t.parts.len() {
+        let pts = part_world_points(t, i)
+        let n = pts.len()
+        let closed = t.parts[i].closed
+        let count = if n > 1u64 {
+            if closed { n } else { n - 1u64 }
+        } else {
+            0u64
+        }
+        let e: u64 = 0
+        while e < count {
+            let next = if e + 1u64 >= n { 0u64 } else { e + 1u64 }
+            let v = Vector.new("${t.id}_p${i}_$e", pts[e].x, pts[e].y, pts[next].x, pts[next].y)
+            v.color = t.parts[i].color
+            out.push(move v)
+            e += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
 pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
     if !t.config_enabled || !c.enabled { return false }
     let n = t.points.len()
@@ -157,13 +183,32 @@ pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
         }
         i += 1
     }
+    // Las piezas también chocan: el morro o el cañón no deben atravesar nada.
+    let k: u64 = 0
+    while k < t.parts.len() {
+        let pts = part_world_points(t, k)
+        let pn = pts.len()
+        let closed = t.parts[k].closed
+        let count = if pn > 1u64 {
+            if closed { pn } else { pn - 1u64 }
+        } else {
+            0u64
+        }
+        let e: u64 = 0
+        while e < count {
+            let next = if e + 1u64 >= pn { 0u64 } else { e + 1u64 }
+            if segment_circle_hit(pts[e], pts[next], c.x, c.y, c.radius) { return true }
+            e += 1u64
+        }
+        k += 1u64
+    }
     false
 }
 
 pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
     let result: Vec<Pt> = []
-    let va = wire_vectors(a)
-    let vb = wire_vectors(b)
+    let va = wire_shape_vectors(a)
+    let vb = wire_shape_vectors(b)
     for i in 0..va.len() {
         for j in 0..vb.len() {
             if va[i].intersection(vb[j]) is .Some(p) {
