@@ -99,6 +99,7 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
     }
     t.parts_angle += rad_delta
     t.last_rad = t.rad
+    wire_refresh_bound(mut t)
 }
 
 /// Restores the last valid pose captured before a move: hull, pieces and accumulated turn.
@@ -112,6 +113,7 @@ pub fn wire_restore_backup(mut t: Token) -> bool {
     t.points = t.bk_points.clone()
     t.parts = t.bk_parts.clone()
     t.parts_angle = t.bk_parts_angle
+    wire_refresh_bound(mut t)
     true
 }
 
@@ -135,6 +137,35 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
 }
 
 /// Aristas de colisión del wire: el casco y las aristas de todas sus piezas en mundo.
+/// Radio del círculo que engloba el casco y todas las piezas, con centro en el token.
+/// Es el prefiltro de colisión: si dos círculos no se tocan, no hay colisión posible.
+/// Recalcula `bound_r`. Se llama en cada punto que cambia la geometría.
+pub fn wire_refresh_bound(mut t: Token) {
+    t.bound_r = wire_measure_bound(t)
+}
+
+priv fn wire_measure_bound(t: Token) -> f64 {
+    let r = 0.0
+    for p in t.points {
+        let d = ((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y))
+        if d > r { r = d }
+    }
+    let k: u64 = 0
+    while k < t.parts.len() {
+        for p in part_world_points(t, k) {
+            let d = ((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y))
+            if d > r { r = d }
+        }
+        k += 1u64
+    }
+    std.f64.sqrt(r)
+}
+
+/// Radio cacheado; si aún no se calculó (0) se mide al vuelo.
+pub fn wire_bound_radius(t: Token) -> f64 {
+    if t.bound_r > 0.0 { t.bound_r } else { wire_measure_bound(t) }
+}
+
 pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
     let out = wire_vectors(t)
     let i: u64 = 0
@@ -162,6 +193,10 @@ pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
 
 pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
     if !t.config_enabled || !c.enabled || !t.solid { return false }
+    let rr = wire_bound_radius(t) + c.radius
+    let dx = t.x - c.x
+    let dy = t.y - c.y
+    if (dx * dx) + (dy * dy) > rr * rr { return false }
     let n = t.points.len()
     if n == 0 { return false }
     let i: u64 = 0
@@ -253,6 +288,11 @@ priv fn wire_vertices_inside(inner: Token, outer: Token) -> bool {
 /// ¿Comparten área dos wires? Cubre el cruce de aristas **y** la contención (sin cruces).
 pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
     if !a.config_enabled || !b.config_enabled || !a.solid || !b.solid { return false }
+    // Descarte rápido: si los círculos envolventes no se tocan, no hay colisión posible.
+    let rr = wire_bound_radius(a) + wire_bound_radius(b)
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    if (dx * dx) + (dy * dy) > rr * rr { return false }
     let va = wire_shape_vectors(a)
     let vb = wire_shape_vectors(b)
     for i in 0..va.len() {
@@ -268,6 +308,10 @@ pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
 pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
     let result: Vec<Pt> = []
     if !a.solid || !b.solid { return result }
+    let rr = wire_bound_radius(a) + wire_bound_radius(b)
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    if (dx * dx) + (dy * dy) > rr * rr { return result }
     let va = wire_shape_vectors(a)
     let vb = wire_shape_vectors(b)
     for i in 0..va.len() {
@@ -400,4 +444,27 @@ test "the wire centre stays on the hull centroid after moving" {
     let cy = (t.points[0].y + t.points[1].y + t.points[2].y + t.points[3].y) / 4.0
     assert std.f64.abs(cx - t.x) < 1.0e-9
     assert std.f64.abs(cy - t.y) < 1.0e-9
+}
+
+test "wire bound radius covers the hull and its pieces" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(-100.0, -42.0), Pt.new(100.0, -42.0), Pt.new(100.0, 42.0), Pt.new(-100.0, 42.0)]
+    let r0 = wire_bound_radius(t)
+    assert std.f64.abs(r0 - 108.462) < 0.01
+    // una pieza cuyo vértice queda a 200 px del centro
+    t.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(100.0, 0.0)
+        points: [Pt.new(0.0, -40.0), Pt.new(100.0, 0.0), Pt.new(0.0, 40.0)]
+    })
+    assert std.f64.abs(wire_bound_radius(t) - 200.0) < 0.01
+    // al girar la pieza 90°, su vértice lejano cambia de sitio pero el radio sigue cubriéndolo
+    let _ = part_rotate(mut t, "morro", PI / 2.0)
+    assert wire_bound_radius(t) >= 140.0
+    let f = part_world_points(t, 0u64)
+    for p in f {
+        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
+        assert d <= wire_bound_radius(t) + 1.0e-9
+    }
 }

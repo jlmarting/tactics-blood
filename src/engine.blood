@@ -2,22 +2,30 @@
 namespace tactics
 
 /// Un paso de un wire: colisionadores, solape con otros wires y rollback si algo bloquea.
-priv fn wire_step(mut w: World, move tok: Token, cmd: u8, displ: f64) -> (Token, bool, Vec<str>) {
-    let t = tok
+priv fn wire_step(mut w: World, idx: u64, cmd: u8, displ: f64) -> (bool, Vec<str>) {
+    // Sacar el token de su hueco sin desplazar el vector (O(1)) y devolverlo al final.
+    // Mientras dura el paso el hueco contiene un dummy (tipo Point), que no entra en colisión.
+    let t = std.mem.replace(mut w.tokens[idx], move tok_dummy())
     let blockers = build_blockers_all(w.tokens)
     let (can_move, collisions) = wire_move_with_collision(mut t, cmd, displ, blockers)
     let hits = collisions
     let blocked = !can_move
-    for other in w.tokens {
-        if other.kind is .Wire || other.kind is .Rectangle {
-            if wire_shapes_overlap(t, other) {
-                hits.push(other.id.clone())
+    // Índice en vez de `for other in w.tokens`: iterar por valor copia el token entero
+    // (puntos y piezas) en cada vuelta, que es lo que dominaba el coste con muchos wires.
+    let oi: u64 = 0
+    while oi < w.tokens.len() {
+        let kind = w.tokens[oi].kind
+        if kind is .Wire || kind is .Rectangle {
+            if wire_shapes_overlap(t, w.tokens[oi]) {
+                hits.push(w.tokens[oi].id.clone())
                 blocked = true
             }
         }
+        oi += 1u64
     }
     if blocked { let _ = wire_restore_backup(mut t) }
-    (move t, !blocked, hits)
+    let _ = std.mem.replace(mut w.tokens[idx], move t)
+    (!blocked, hits)
 }
 
 pub fn build_blockers_excluding(tokens: [Token], exclude: i64) -> Vec<ColliderRef> {
@@ -208,10 +216,8 @@ pub fn resolver(mut w: World) {
                 if token_has_move(w.tokens[idx]) {
                     let kind = w.tokens[idx].kind
                     if kind is .Wire {
-                        let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
-                        let displ = tok.displ
-                        let (tok, can_move, hits) = wire_step(mut w, move tok, cmd, displ)
-                        insert_token(mut w.tokens, idx, move tok)
+                        let displ = w.tokens[idx].displ
+                        let (can_move, hits) = wire_step(mut w, idx, cmd, displ)
                         w.engine_info = "${w.engine_info}canMove: ${bool_str(can_move)}, collisions: ${join_strings(hits)}"
                     } else if kind is .ColliderToken | .Shooter | .Auto {
                         let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
@@ -382,18 +388,16 @@ pub fn automat(mut w: World) {
             insert_token(mut w.tokens, idx, move tok)
         } else if kind is .Wire && w.tokens[idx].plan.len() > 0 && w.selected_index() != .Some(idx) {
             // Bot: un wire con plan se conduce solo, con las mismas reglas que el jugador.
-            let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
-            let last = tok.plan.len() - 1
-            let order = tok.plan[last]
+            let last = w.tokens[idx].plan.len() - 1
+            let order = w.tokens[idx].plan[last]
             let j = last
             while j > 0 {
-                tok.plan[j] = tok.plan[j - 1]
+                w.tokens[idx].plan[j] = w.tokens[idx].plan[j - 1]
                 j -= 1
             }
-            tok.plan[0] = order
-            let displ = tok.displ
-            let (tok, _, _) = wire_step(mut w, move tok, order, displ)
-            insert_token(mut w.tokens, idx, move tok)
+            w.tokens[idx].plan[0] = order
+            let displ = w.tokens[idx].displ
+            let (_, _) = wire_step(mut w, idx, order, displ)
         } else if kind is .Bullet {
             let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
             let blockers = build_blockers_all(w.tokens)

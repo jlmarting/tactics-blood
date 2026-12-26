@@ -72,6 +72,8 @@ pub struct Token {
     pub parts_angle: f64 = 0.0
     /// Un wire decorativo (`solid = false`) no bloquea ni es bloqueado.
     pub solid: bool = true
+    /// Radio del círculo que engloba casco y piezas (prefiltro de colisión).
+    pub bound_r: f64 = 0.0
     pub last_rad: f64 = 0.0
     pub bk_valid: bool = false
     pub bk_x: f64 = 0.0
@@ -125,6 +127,7 @@ pub fn translate_token(mut t: Token, dx: f64, dy: f64) {
         }
         k += 1
     }
+    wire_refresh_bound(mut t)
 }
 
 pub fn Token.place_at(mut t: Token, x: f64, y: f64) {

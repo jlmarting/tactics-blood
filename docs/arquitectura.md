@@ -200,6 +200,17 @@ coordenadas de mundo, y es lo que usan `wire_intersections` (wire contra wire) y
 `wire_is_colliding_with` (wire contra colisionador). Así el morro o el cañón no atraviesan
 nada: una pieza que sobresale del casco detiene el token igual que un vértice del casco.
 
+**Descarte rápido por círculo.** Cada wire expone `wire_bound_radius` (distancia máxima desde
+`(x,y)` a cualquier vértice del casco o de sus piezas), cacheada en `Token.bound_r` y refrescada
+en cada punto que cambia la geometría (`wire_apply_move`, `wire_restore_backup`,
+`translate_token`, `part_rotate` y la carga de escena). Las tres comprobaciones salen antes del
+cálculo fino si `distancia² > (r1 + r2)²`: el círculo es sólo un prefiltro, nunca cambia el
+resultado.
+
+**Sin desplazar el vector.** `wire_step` mueve el token en su hueco con `std.mem.replace` sobre
+`w.tokens[idx]` (dejando un dummy temporal) en vez de `try_remove` + `insert_token`, que era
+O(n²) por token y tick. Con 200 bots: **1.336 ms → 2,0 ms por tick**, 1 fps → 60 fps.
+
 Dos formas no deben **compartir área**, y eso incluye el caso sin cruce de aristas (una dentro
 de otra): `wire_shapes_overlap(a, b)` suma al cruce de aristas una prueba de contención
 (punto-en-polígono sobre casco y piezas, en ambos sentidos), y `wire_is_colliding_with` también

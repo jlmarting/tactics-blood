@@ -9,6 +9,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Added
 
+- Rendimiento de colisiones: **círculo envolvente por wire** (`wire_bound_radius`, cacheado en
+  `Token.bound_r`) como prefiltro de las tres comprobaciones, y `wire_step` sin desplazar el
+  vector (`std.mem.replace` sobre el índice en vez de `try_remove` + `insert_token`, que era
+  O(n²)). Banco con 200 bots: **1.336 → 2,0 ms por tick**; la escena `aldea-200` (216 tokens)
+  pasa de 1 a **60 fps**.
+
 - Wires **decorativos** (`solid: false`): no bloquean ni son bloqueados, para aceras y anillos.
 - **Bots**: un `wire` con `plan` (lista de comandos) se conduce solo con las mismas reglas de
   colisión que el jugador; la escena `aldea` incluye dos tanques bot en circuito.

@@ -154,6 +154,7 @@ pub fn part_rotate(mut t: Token, name: str, delta: f64) -> bool {
     match part_name_index(t, name) {
         .Some(i) => {
             t.parts[i].rot += delta
+            wire_refresh_bound(mut t)
             true
         }
         .None => false
@@ -453,4 +454,46 @@ test "decorative wires neither block nor are blocked" {
     decor.solid = false
     assert !wire_is_colliding_with(decor, c)
     assert wire_intersections(tank, curb).len() == 0u64
+}
+
+test "the bounding circle never discards a real collision" {
+    let big = new_wire("big", 0.0, 0.0)
+    big.points = [Pt.new(0.0, 0.0), Pt.new(200.0, 0.0), Pt.new(200.0, 200.0), Pt.new(0.0, 200.0)]
+    let inside = new_wire("inside", 0.0, 0.0)
+    inside.points = [Pt.new(50.0, 50.0), Pt.new(60.0, 50.0), Pt.new(60.0, 60.0), Pt.new(50.0, 60.0)]
+    assert wire_shapes_overlap(big, inside)
+    let far = new_wire("far", 1000.0, 1000.0)
+    far.points = [Pt.new(1000.0, 1000.0), Pt.new(1020.0, 1000.0), Pt.new(1020.0, 1020.0)]
+    assert !wire_shapes_overlap(big, far)
+    // colisionador enorme cuyos círculos se tocan pero cuya área no llega a la forma
+    let edge = Collider { x: 240.0, y: 100.0, rad: 0.0, radius: 60.0, enabled: true, sub: false }
+    assert wire_is_colliding_with(big, edge)
+    let outside = Collider { x: 300.0, y: 100.0, rad: 0.0, radius: 60.0, enabled: true, sub: false }
+    assert !wire_is_colliding_with(big, outside)
+}
+
+test "the cached bound radius always covers the whole shape" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(-100.0, -42.0), Pt.new(100.0, -42.0), Pt.new(100.0, 42.0), Pt.new(-100.0, 42.0)]
+    t.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(100.0, 0.0)
+        points: [Pt.new(0.0, -40.0), Pt.new(100.0, 0.0), Pt.new(0.0, 40.0)]
+    })
+    wire_refresh_bound(mut t)
+    // cualquier operación que cambie la forma debe dejar el radio al día
+    let _ = part_rotate(mut t, "morro", PI / 2.0)
+    let _ = wire_move(mut t, CMD_UP, 20.0)
+    let _ = wire_move(mut t, CMD_LEFT, 0.0)
+    translate_token(mut t, 30.0, -10.0)
+    let r = wire_bound_radius(t)
+    for p in part_world_points(t, 0u64) {
+        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
+        assert d <= r + 1.0e-9
+    }
+    for p in t.points {
+        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
+        assert d <= r + 1.0e-9
+    }
 }
