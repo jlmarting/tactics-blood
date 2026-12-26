@@ -25,7 +25,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Controles: **WASD** mueve/gira (mismos comandos que las flechas) y **Q/E** giran la
   torreta de forma continua (teclas mantenidas en el motor, `TURRET_TURN_STEP` por tick),
   de modo que chasis y torreta se mueven a la vez. Se retiran los atajos `d` (borrar
-  trazado) y `s` (línea demo), que chocaban con WASD; `n` sigue creando el wire.
+  trazado) y `s` (línea demo), que chocaban con WASD.
+- **Ratón para apuntar**: `tactics_aim` guarda el objetivo en el `World` y `resolver` gira la
+  torreta hacia el puntero por el camino corto, con tope de un paso por tick; clic o clic
+  mantenido siguen el punto y al soltar se detiene. Cursor de mira sobre el canvas.
+- Opción **«Crear wires»** (opción 7, bit 8 del snapshot): el editor in-game de vértices
+  (clic + `n`) queda detrás de ella. Apagada, el clic del ratón apunta.
 - Host: sección **Piezas** en el editor con alta/baja, padre, pivote, giro, color, control,
   boca y puntos, y resaltado de la pieza en el canvas.
 - Escena `scenes/tanque.json` (chasis + torreta + cañón) y 19 tests Blood nuevos (75 en

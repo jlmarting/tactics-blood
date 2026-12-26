@@ -113,6 +113,40 @@ pub fn fire_frame(t: Token) -> Frame {
     }
 }
 
+/// Pointer aiming: stores the map-space target taken from canvas coordinates.
+pub fn aim_at(mut w: World, client_x: f64, client_y: f64, active: bool) {
+    w.aim_active = active
+    if active {
+        w.aim_x = client_x - w.cam_x
+        w.aim_y = client_y - w.cam_y
+    }
+}
+
+/// Turns the turret of the selected token towards the pointer, at most one step per tick.
+pub fn aim_step(mut w: World) {
+    if !w.aim_active { return }
+    if w.selected_index() is .Some(idx) {
+        if part_turret_index(w.tokens[idx]) is .Some(ti) {
+            let f = part_frame(w.tokens[idx], ti)
+            let target = std.f64.atan2(w.aim_y - f.y, w.aim_x - f.x)
+            let d = target - f.angle
+            while d > PI { d = d - TAU }
+            while d < -PI { d = d + TAU }
+            if std.f64.abs(d) > 1.0e-3 {
+                let step = if d > TURRET_TURN_STEP {
+                    TURRET_TURN_STEP
+                } else if d < -TURRET_TURN_STEP {
+                    -TURRET_TURN_STEP
+                } else {
+                    d
+                }
+                let name = w.tokens[idx].parts[ti].name.clone()
+                let _ = part_rotate(mut w.tokens[idx], name, step)
+            }
+        }
+    }
+}
+
 /// Game.resolver: applies held command keys to the selected token.
 pub fn resolver(mut w: World) {
     let ci: u64 = 0
@@ -184,7 +218,9 @@ pub fn resolver(mut w: World) {
         }
         ci += 1
     }
-    if w.turret_left || w.turret_right {
+    if w.aim_active {
+        aim_step(mut w)
+    } else if w.turret_left || w.turret_right {
         let dir: f64 = if w.turret_left && !w.turret_right { -1.0 } else if w.turret_right && !w.turret_left { 1.0 } else { 0.0 }
         if dir != 0.0 {
             if w.selected_index() is .Some(idx) {
@@ -469,6 +505,7 @@ pub fn tick(mut w: World, now_ms: f64) -> bool {
 // ── Editor and input ────────────────────────────────────────────────────────────────────────
 
 pub fn key_press(mut w: World, code: u32) {
+    if !w.wire_creation { return }
     if code == 110u32 {
         if w.drawing.len() == 0 { return }
         let first = w.drawing[0]
@@ -485,6 +522,7 @@ pub fn key_press(mut w: World, code: u32) {
 }
 
 pub fn canvas_click(mut w: World, client_x: f64, client_y: f64) {
+    if !w.wire_creation { return }
     let map_x = round_coord(client_x - w.cam_x)
     let map_y = round_coord(client_y - w.cam_y)
     let seq = w.next_point_seq
@@ -556,6 +594,7 @@ pub fn set_option(mut w: World, opt: u32, value: bool) {
     }
     else if opt == 5u32 { w.view_ids = value }
     else if opt == 6u32 { w.debug_mode = value }
+    else if opt == 7u32 { w.wire_creation = value }
 }
 
 pub fn stop_go(mut w: World) {
@@ -605,6 +644,92 @@ test "keyboard mapkey deduplicates and removes on keyup" {
     key_up(mut w, 38u32)
     assert w.mapkey.len() == 1
     assert w.mapkey[0] == CMD_FIRE
+}
+
+test "aiming turns the turret towards the pointer without jumping" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    aim_at(mut w, 0.0, -100.0, true)
+    resolver(mut w)
+    resolver(mut w)
+    resolver(mut w)
+    let rot = w.tokens[0].parts[0].rot
+    assert rot < 0.0
+    assert std.f64.abs(rot) <= TURRET_TURN_STEP * 3.0 + 1.0e-9
+    let i: u64 = 0
+    while i < 40u64 {
+        resolver(mut w)
+        i += 1u64
+    }
+    assert approx(w.tokens[0].parts[0].rot, -PI / 2.0)
+    aim_at(mut w, 0.0, -100.0, false)
+    let held = w.tokens[0].parts[0].rot
+    resolver(mut w)
+    assert w.tokens[0].parts[0].rot == held
+}
+
+test "aiming takes the short way around" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    let _ = part_rotate(mut t, "turret", 3.0) // 172°: el objetivo a -170° está a +18°
+    w.tokens.push(t)
+    w.token_index = 0
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    aim_at(mut w, -100.0, -17.6, true)
+    resolver(mut w)
+    let rot = w.tokens[0].parts[0].rot
+    assert rot > 3.0
+    assert rot < 3.0 + TURRET_TURN_STEP + 1.0e-9
+}
+
+test "aiming needs a turret" {
+    let w = blank_world(0.0)
+    let t = new_wire("wall", 0.0, 0.0)
+    t.parts.push(Part { name: "hull", parent: -1i64, pivot: Pt.new(0.0, 0.0), points: [] })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.cam_x = 0.0
+    w.cam_y = 0.0
+    aim_at(mut w, 100.0, 100.0, true)
+    resolver(mut w)
+    assert w.tokens[0].parts[0].rot == 0.0
+}
+
+test "wire creation is gated by its option" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let before = w.tokens.len()
+    canvas_click(mut w, 10.0, 20.0)
+    key_press(mut w, 110u32)
+    assert w.drawing.len() == 0
+    assert w.tokens.len() == before
+    set_option(mut w, 7u32, true)
+    canvas_click(mut w, 10.0, 20.0)
+    assert w.drawing.len() == 1
+    key_press(mut w, 110u32)
+    assert w.tokens.len() == before + 1u64
+    snapshot_build(mut w)
+    let flags = w.snap_buf[20].to_u32() | (w.snap_buf[21].to_u32() << 8u32) | (w.snap_buf[22].to_u32() << 16u32) | (w.snap_buf[23].to_u32() << 24u32)
+    assert (flags & 256u32) != 0u32
 }
 
 test "WASD maps to the same movement commands as the arrows" {
@@ -672,9 +797,10 @@ test "chassis and turret move in the same tick" {
     key_up(mut w, 69u32)
 }
 
-test "editor n/d/s and canvas click" {
+test "wire editor behind the crear wires option" {
     let w = new_world("rectangles", 0.0)
     resize(mut w, 800.0, 600.0)
+    set_option(mut w, 7u32, true)
     canvas_click(mut w, 10.0, 20.0)
     canvas_click(mut w, 30.0, 40.0)
     assert w.drawing.len() == 2

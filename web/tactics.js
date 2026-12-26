@@ -124,8 +124,6 @@ function bindTouchControls() {
   }
 }
 
-let lastTouchTap = 0
-let canvasTouchStart = null
 
 function readSnapshot() {
   ensureCap(4096)
@@ -1238,6 +1236,7 @@ function bindUI() {
   bindFlag('collision', 4)
   bindFlag('ids', 5)
   bindFlag('debug', 6)
+  bindFlag('wireCreate', 7)
 
   const stop = get('stopAutomat')
   if (stop) stop.onclick = () => { wasm.tactics_stop_go(handle); stop.blur() }
@@ -1330,6 +1329,48 @@ function isTypingTarget(el) {
   return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true
 }
 
+function wireCreationOn() {
+  const s = lastSnapshot || readSnapshot()
+  return !!(s && (s.flags & 256))
+}
+
+function canvasPointFromEvent(e) {
+  const rect = canvas.getBoundingClientRect()
+  const s = lastSnapshot || readSnapshot()
+  const scale = (s && s.scale) || 1
+  return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale }
+}
+
+// Clic sobre el campo de batalla: con «Crear wires» añade un vértice; si no, la torreta
+// apunta al puntero mientras se mantiene pulsado (el motor gira por tick).
+function bindPointerAim() {
+  let aimPointer = null
+  canvas.addEventListener('pointerdown', (e) => {
+    if (editor.open || (e.button !== undefined && e.button !== 0)) return
+    if (wireCreationOn()) {
+      canvasClickAt(e.clientX, e.clientY)
+      return
+    }
+    aimPointer = e.pointerId
+    const p = canvasPointFromEvent(e)
+    wasm.tactics_aim(handle, p.x, p.y, 1)
+    try { canvas.setPointerCapture(e.pointerId) } catch (_) {}
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    if (editor.open || aimPointer !== e.pointerId || !wasm) return
+    const p = canvasPointFromEvent(e)
+    wasm.tactics_aim(handle, p.x, p.y, 1)
+  })
+  const stopAim = (e) => {
+    if (aimPointer === null || (e && e.pointerId !== undefined && e.pointerId !== aimPointer)) return
+    aimPointer = null
+    if (wasm) wasm.tactics_aim(handle, 0, 0, 0)
+  }
+  canvas.addEventListener('pointerup', stopAim)
+  canvas.addEventListener('pointercancel', stopAim)
+  canvas.addEventListener('pointerleave', stopAim)
+}
+
 function bindInput() {
   // WASD/flechas mueven, Q/E giran la torreta: todo lo resuelve el motor cada tick.
   document.onkeydown = (e) => {
@@ -1338,27 +1379,7 @@ function bindInput() {
   }
   document.onkeyup = (e) => wasm.tactics_key_up(handle, downCode(e))
   document.addEventListener('keypress', (e) => wasm.tactics_key_press(handle, pressCode(e)))
-  canvas.addEventListener('click', (e) => {
-    if (editor.open) return
-    if (Date.now() - lastTouchTap < 600) return
-    canvasClickAt(e.clientX, e.clientY)
-  })
-  canvas.addEventListener('pointerdown', (e) => {
-    if (editor.open || e.pointerType !== 'touch') return
-    canvasTouchStart = { id: e.pointerId, x: e.clientX, y: e.clientY }
-  })
-  canvas.addEventListener('pointerup', (e) => {
-    if (editor.open || e.pointerType !== 'touch' || !canvasTouchStart || canvasTouchStart.id !== e.pointerId) return
-    const dx = e.clientX - canvasTouchStart.x
-    const dy = e.clientY - canvasTouchStart.y
-    canvasTouchStart = null
-    if (dx * dx + dy * dy > 144) return
-    lastTouchTap = Date.now()
-    canvasClickAt(e.clientX, e.clientY)
-  })
-  canvas.addEventListener('pointercancel', (e) => {
-    if (canvasTouchStart && canvasTouchStart.id === e.pointerId) canvasTouchStart = null
-  })
+  bindPointerAim()
   window.onresize = () => applyResize()
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => applyResize())
 }

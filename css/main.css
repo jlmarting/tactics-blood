@@ -374,3 +374,7 @@ body.editor-open .touch-controls { display: none !important; }
 .ed-part.selected { border-color: var(--accent); }
 .ed-part-head { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 0 0 4px; font-size: 11px; color: #cfe8d3; }
 .ed-part button { margin-top: 4px; }
+
+/* El ratón apunta la torreta sobre el campo de batalla. */
+#tactics { cursor: crosshair; }
+body.editor-open #tactics { cursor: default; }

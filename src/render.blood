@@ -327,6 +327,7 @@ pub fn snapshot_build(mut w: World) {
         | (if w.debug_mode { 32u32 } else { 0u32 })
         | (if w.pause { 64u32 } else { 0u32 })
         | (if w.edit_mode { 128u32 } else { 0u32 })
+        | (if w.wire_creation { 256u32 } else { 0u32 })
     let eff_name = effect_name(w.effect)
     let out = std.bytes.Bytes.new()
     out.push_u32_le(w.tokens.len().to_u32())

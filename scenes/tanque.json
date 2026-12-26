@@ -137,7 +137,7 @@
       "id": "ayuda",
       "x": 250,
       "y": 200,
-      "msg": "Tanque jerárquico;;WASD mueve el chasis;;Q/E giran la torreta;;ESPACIO dispara",
+      "msg": "Tanque jerárquico;;WASD mueve el chasis;;Q/E o ratón apuntan;;ESPACIO dispara",
       "color": "green",
       "view_name": false
     }

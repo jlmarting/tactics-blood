@@ -34,14 +34,17 @@ python3 -m http.server 8000
 ```
 
 Controles de escritorio: **WASD** (o flechas) para mover/girar el token seleccionado,
-**Q/E** para girar su torreta mientras se mueve, ESPACIO para disparar y `N` para crear un
-polígono con los clics previos. (`D` y `S` ya no son atajos: son movimiento.) En **móvil/táctil** aparece un HUD superpuesto: cruceta (`▲ ◀ ▶ ▼`)
+**Q/E** para girar su torreta mientras se mueve, ESPACIO para disparar y **el ratón** para
+apuntar: el puntero es una mira y, con el botón pulsado (o mantenido), la torreta gira hasta
+alinearse con el punto. La antigua edición in-game de vértices (clic + `N`) sigue existiendo
+pero detrás de la opción **«Crear wires»** del panel de controles; apagada, el clic apunta.
+(`D` y `S` ya no son atajos: son movimiento.) En **móvil/táctil** aparece un HUD superpuesto: cruceta (`▲ ◀ ▶ ▼`)
 abajo a la izquierda y botón `FUEGO` abajo a la derecha, con multi-touch (se puede avanzar y
 disparar a la vez), sin zoom ni scroll de página; el toque en el canvas añade vértices al
 editor. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, viewport,
 detección de colisión del token seleccionado, IDs/salud, modo debug (pico), zoom, efecto de
-bala y selección de token. Con un token de piezas seleccionado, `Q`/`E` giran su torreta de
-forma continua (por tick de lógica) y a la vez que el chasis se mueve con WASD.
+bala y selección de token. Con un token de piezas seleccionado, `Q`/`E` y el ratón giran su
+torreta de forma continua (por tick de lógica) y a la vez que el chasis se mueve con WASD.
 
 ## Editor de escenarios
 

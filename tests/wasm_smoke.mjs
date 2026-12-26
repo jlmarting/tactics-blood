@@ -156,10 +156,12 @@ assert(Math.abs(snapshot(h).scale - 0.9) < 1e-9, 'zoom scale 0.9')
 e.tactics_stop_go(h)
 assert((snapshot(h).flags & 64) !== 0, 'paused flag')
 
-// Editor: click two points then press 'n'.
+// Editor de wires (opción «Crear wires»): click dos puntos y pulsar 'n'.
+e.tactics_set_option(h, 7, 1)
 e.tactics_canvas_click(h, 100, 100)
 e.tactics_canvas_click(h, 200, 100)
 e.tactics_key_press(h, 110)
+e.tactics_set_option(h, 7, 0)
 const sEdit = snapshot(h)
 assert(sEdit.totalTokens === 215, 'wire added by editor, got ' + sEdit.totalTokens)
 assert(sEdit.selectedId.startsWith('wiretoken'), 'editor selects new wire: ' + sEdit.selectedId)
@@ -221,6 +223,7 @@ e.tactics_set_edit_mode(hEj, 0)
 assert((snapshot(hEj).flags & 128) === 0, 'edit mode off')
 assert(e.tactics_free(hEj) === 1, 'free ejemplo')
 
+
 const generalText = readFileSync(join(root, 'scenes/general.json'), 'utf8')
 const hGen = withBytes(generalText, (p, len) => e.tactics_scene_new(p, len, 0))
 assert(hGen !== 0n, 'general json handle')
@@ -257,6 +260,41 @@ const tankAfterFire = snapshot(hTank).totalTokens
 assert(tankAfterFire === tankBeforeFire + 1, 'tanque fires a bullet, got ' + tankAfterFire)
 e.tactics_key_up(hTank, 32)
 assert(e.tactics_free(hTank) === 1, 'free tanque')
+
+// Ratón: apuntar la torreta y puerta del editor de vértices.
+const hAim = withBytes(tankText, (p, len) => e.tactics_scene_new(p, len, 0))
+assert(hAim !== 0n, 'aim handle')
+e.tactics_resize(hAim, 800, 600)
+e.tactics_tick(hAim, 20)
+const camAim = snapshot(hAim)
+const turretTarget = 200 - camAim.camX
+e.tactics_aim(hAim, turretTarget, 300 - camAim.camY + 200, 1)
+e.tactics_tick(hAim, 40)
+e.tactics_tick(hAim, 60)
+const aimedOnce = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+assert(Math.abs(aimedOnce) > 0, 'aim turns the turret, got ' + aimedOnce)
+for (let i = 0; i < 60; i++) e.tactics_tick(hAim, 60 + i)
+const aimed = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+e.tactics_aim(hAim, 0, 0, 0)
+const beforeStop = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+e.tactics_tick(hAim, 200)
+const afterStop = JSON.parse(sceneJson(hAim)).tokens.find((t) => t.id === 'tank').parts[0].rot
+assert(Math.abs(afterStop - beforeStop) < 1e-9, 'aim stops on release')
+assert(aimed >= aimedOnce, 'aim keeps turning the same way')
+// Puerta de «Crear wires»: apagada, el clic no añade vértices.
+const tokensBeforeClick = snapshot(hAim).totalTokens
+e.tactics_canvas_click(hAim, 100, 100)
+e.tactics_key_press(hAim, 110)
+assert(snapshot(hAim).totalTokens === tokensBeforeClick, 'clicks do not create wires when disabled')
+e.tactics_set_option(hAim, 7, 1)
+assert((snapshot(hAim).flags & 256) !== 0, 'wire creation flag')
+e.tactics_canvas_click(hAim, 100, 100)
+e.tactics_key_press(hAim, 110)
+assert(snapshot(hAim).totalTokens === tokensBeforeClick + 1, 'wire created when enabled')
+e.tactics_set_option(hAim, 7, 0)
+assert((snapshot(hAim).flags & 256) === 0, 'wire creation flag off')
+assert(e.tactics_free(hAim) === 1, 'free aim')
+
 
 assert(e.tactics_free(h) === 1, 'free h')
 assert(e.tactics_free(h) === 0, 'double free returns 0')
