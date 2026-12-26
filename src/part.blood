@@ -410,3 +410,30 @@ test "pieces take part in wire collision" {
     let far = Collider { x: 200.0, y: 200.0, rad: 0.0, radius: 5.0, enabled: true, sub: false }
     assert !wire_is_colliding_with(tank, far)
 }
+
+test "shapes that share area collide even without crossing edges" {
+    let big = new_wire("big", 0.0, 0.0)
+    big.points = [Pt.new(0.0, 0.0), Pt.new(200.0, 0.0), Pt.new(200.0, 200.0), Pt.new(0.0, 200.0)]
+    // wire pequeño totalmente dentro: ninguna arista se cruza
+    let small = new_wire("small", 0.0, 0.0)
+    small.points = [Pt.new(50.0, 50.0), Pt.new(60.0, 50.0), Pt.new(60.0, 60.0), Pt.new(50.0, 60.0)]
+    assert wire_shapes_overlap(big, small)
+    assert wire_shapes_overlap(small, big)
+    // un wire con una pieza dentro del grande también comparte área
+    let with_part = new_wire("wp", 0.0, 0.0)
+    with_part.points = [Pt.new(300.0, 300.0), Pt.new(320.0, 300.0), Pt.new(320.0, 320.0)]
+    with_part.parts.push(Part {
+        name: "morro"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(-5.0, -5.0), Pt.new(5.0, -5.0), Pt.new(0.0, 5.0)]
+    })
+    assert wire_shapes_overlap(big, with_part)
+    // y no colisiona si está fuera
+    let far = new_wire("far", 0.0, 0.0)
+    far.points = [Pt.new(500.0, 500.0), Pt.new(520.0, 500.0), Pt.new(520.0, 520.0)]
+    assert !wire_shapes_overlap(big, far)
+    // un colisionador contenido en el casco también choca
+    let c = Collider { x: 100.0, y: 100.0, rad: 0.0, radius: 10.0, enabled: true, sub: false }
+    assert wire_is_colliding_with(big, c)
+}

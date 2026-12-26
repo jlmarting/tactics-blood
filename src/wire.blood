@@ -183,6 +183,8 @@ pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
         }
         i += 1
     }
+    // Un colisionador cuyo centro cae dentro del área también colisiona (sin cruzar aristas).
+    if wire_shape_contains(t, Pt { x: c.x, y: c.y }) { return true }
     // Las piezas también chocan: el morro o el cañón no deben atravesar nada.
     let k: u64 = 0
     while k < t.parts.len() {
@@ -202,6 +204,67 @@ pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
         }
         k += 1u64
     }
+    false
+}
+
+/// Punto dentro de un polígono (ray casting). Exige polígono cerrado.
+priv fn polygon_contains(pts: [Pt], closed: bool, p: Pt) -> bool {
+    let n = pts.len()
+    if n < 3u64 || !closed { return false }
+    let inside = false
+    let j = n - 1u64
+    let i: u64 = 0
+    while i < n {
+        let a = pts[i]
+        let b = pts[j]
+        if (a.y > p.y) != (b.y > p.y) {
+            let xint = ((b.x - a.x) * (p.y - a.y) / (b.y - a.y)) + a.x
+            if p.x < xint { inside = !inside }
+        }
+        j = i
+        i += 1u64
+    }
+    inside
+}
+
+/// ¿Cae el punto dentro del área de la forma (casco o cualquier pieza)?
+pub fn wire_shape_contains(t: Token, p: Pt) -> bool {
+    if polygon_contains(t.points, t.closed, p) { return true }
+    let k: u64 = 0
+    while k < t.parts.len() {
+        let pts = part_world_points(t, k)
+        if polygon_contains(pts, t.parts[k].closed, p) { return true }
+        k += 1u64
+    }
+    false
+}
+
+priv fn wire_vertices_inside(inner: Token, outer: Token) -> bool {
+    for p in inner.points {
+        if wire_shape_contains(outer, p) { return true }
+    }
+    let k: u64 = 0
+    while k < inner.parts.len() {
+        for p in part_world_points(inner, k) {
+            if wire_shape_contains(outer, p) { return true }
+        }
+        k += 1u64
+    }
+    false
+}
+
+/// ¿Comparten área dos wires? Cubre el cruce de aristas **y** la contención (sin cruces).
+pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
+    if !a.config_enabled || !b.config_enabled { return false }
+    let va = wire_shape_vectors(a)
+    let vb = wire_shape_vectors(b)
+    for i in 0..va.len() {
+        for j in 0..vb.len() {
+            if va[i].intersection(vb[j]) is .Some(_) { return true }
+        }
+    }
+    if wire_vertices_inside(a, b) { return true }
+    if wire_vertices_inside(b, a) { return true }
     false
 }
 

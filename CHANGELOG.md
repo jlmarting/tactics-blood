@@ -74,6 +74,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
+- Los wires ya no comparten área al chocar: `wire_shapes_overlap` detecta también la
+  contención (una forma dentro de otra, sin cruce de aristas) y `resolver` deshace el paso con
+  `wire_restore_backup` en vez de limitarse a deshabilitar el wire; el choque se reporta como
+  `canMove: false, collisions: <id>`. Un colisionador cuyo centro cae dentro del casco también
+  cuenta.
 - Las piezas no colisionaban: sólo los vértices del casco. `wire_shape_vectors` añade las
   aristas de todas las piezas a la geometría de colisión (`wire_intersections` y
   `wire_is_colliding_with`), de modo que el morro y el cañón ya no atraviesan otros wires ni

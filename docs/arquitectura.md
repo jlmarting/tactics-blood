@@ -198,6 +198,13 @@ coordenadas de mundo, y es lo que usan `wire_intersections` (wire contra wire) y
 `wire_is_colliding_with` (wire contra colisionador). Así el morro o el cañón no atraviesan
 nada: una pieza que sobresale del casco detiene el token igual que un vértice del casco.
 
+Dos formas no deben **compartir área**, y eso incluye el caso sin cruce de aristas (una dentro
+de otra): `wire_shapes_overlap(a, b)` suma al cruce de aristas una prueba de contención
+(punto-en-polígono sobre casco y piezas, en ambos sentidos), y `wire_is_colliding_with` también
+detecta un colisionador cuyo centro cae dentro del área. `resolver` evalúa el solape tras cada
+paso de un wire y, si lo hay, deshace el movimiento con `wire_restore_backup` y lo reporta como
+`canMove: false, collisions: <id>`; ya no se resuelve deshabilitando el wire.
+
 Límite que queda: las piezas no tienen vida ni daño propio (fase 3); chocan, pero no reciben
 impactos como entidad. Autoapuntado y vida/daño por pieza son las fases 2 y 3 de la propuesta
 (`20261226a-tokens-jerarquicos-wireframe`).

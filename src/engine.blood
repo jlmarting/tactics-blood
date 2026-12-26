@@ -193,8 +193,21 @@ pub fn resolver(mut w: World) {
                         let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
                         let displ = tok.displ
                         let (can_move, collisions) = wire_move_with_collision(mut tok, cmd, displ, blockers)
+                        // Wire contra wire: no se comparte área. Se comprueba tras el paso y,
+                        // si hay solape, se deshace el movimiento (no se «deshabilita» el wire).
+                        let hits = collisions
+                        let blocked = !can_move
+                        for other in w.tokens {
+                            if other.kind is .Wire || other.kind is .Rectangle {
+                                if wire_shapes_overlap(tok, other) {
+                                    hits.push(other.id.clone())
+                                    blocked = true
+                                }
+                            }
+                        }
+                        if blocked { let _ = wire_restore_backup(mut tok) }
                         insert_token(mut w.tokens, idx, move tok)
-                        w.engine_info = "${w.engine_info}canMove: ${bool_str(can_move)}, collisions: ${join_strings(collisions)}"
+                        w.engine_info = "${w.engine_info}canMove: ${bool_str(!blocked)}, collisions: ${join_strings(hits)}"
                     } else if kind is .ColliderToken | .Shooter | .Auto {
                         let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
                         let dbg = w.debug_mode
@@ -969,4 +982,25 @@ test "the chassis keeps its pieces mounted in the engine loop" {
     assert std.f64.abs(rad - 100.0) < 0.0001
     // El pivote está pegado al punto medio de la arista derecha: debe seguir ahí siempre.
     assert d1 < 0.0001
+}
+
+test "a wire cannot move into a shared area with another wire" {
+    let w = blank_world(0.0)
+    let tank = new_wire("tank", 10.0, 10.0)
+    tank.displ = 20.0
+    tank.points = [Pt.new(0.0, 0.0), Pt.new(20.0, 0.0), Pt.new(20.0, 20.0), Pt.new(0.0, 20.0)]
+    let wall = new_wire("wall", 0.0, 0.0)
+    wall.closed = false
+    wall.points = [Pt.new(45.0, -50.0), Pt.new(45.0, 60.0)]
+    w.tokens.push(tank)
+    w.tokens.push(wall)
+    w.token_index = 0
+    w.mapkey.push(CMD_UP)
+    let i: u64 = 0
+    while i < 20u64 {
+        resolver(mut w)
+        i += 1u64
+    }
+    assert !wire_shapes_overlap(w.tokens[0], w.tokens[1])
+    assert w.tokens[0].x < 40.0
 }
