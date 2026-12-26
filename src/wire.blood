@@ -161,7 +161,7 @@ pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
 }
 
 pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
-    if !t.config_enabled || !c.enabled { return false }
+    if !t.config_enabled || !c.enabled || !t.solid { return false }
     let n = t.points.len()
     if n == 0 { return false }
     let i: u64 = 0
@@ -252,7 +252,7 @@ priv fn wire_vertices_inside(inner: Token, outer: Token) -> bool {
 
 /// ¿Comparten área dos wires? Cubre el cruce de aristas **y** la contención (sin cruces).
 pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
-    if !a.config_enabled || !b.config_enabled { return false }
+    if !a.config_enabled || !b.config_enabled || !a.solid || !b.solid { return false }
     let va = wire_shape_vectors(a)
     let vb = wire_shape_vectors(b)
     for i in 0..va.len() {
@@ -267,6 +267,7 @@ pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
 
 pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
     let result: Vec<Pt> = []
+    if !a.solid || !b.solid { return result }
     let va = wire_shape_vectors(a)
     let vb = wire_shape_vectors(b)
     for i in 0..va.len() {

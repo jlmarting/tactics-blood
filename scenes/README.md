@@ -33,7 +33,10 @@ Piezas jerárquicas (`wire`): un wire puede llevar `parts`, cada una con `name`,
 (nombre de otra pieza o `null` para colgar del chasis), `pivot` (en coordenadas del padre),
 `rot`, `points` (locales al pivote), `closed`, `color`, `control` (`none` o `turret`) y
 `muzzle` opcional. `turn_deg` (grados por tick de lógica, 10 por defecto) fija el ritmo de giro
-del chasis: un tanque con 1–2 grados gira pesado y realista (≈60–120 °/s). El orden del array debe ser topológico (el padre antes que el hijo). Un
+del chasis: un tanque con 1–2 grados gira pesado y realista (≈60–120 °/s).
+`solid: false` convierte el wire en decorativo (aceras, anillos): no bloquea ni es bloqueado.
+`plan` (lista de comandos) convierte el wire en **bot**: se conduce solo, con las mismas reglas
+de colisión que el jugador. El orden del array debe ser topológico (el padre antes que el hijo). Un
 wire con `muzzle` dispara desde la boca de esa pieza y acepta `bullet_count`. Ejemplo:
 `tanque.json` (chasis + torreta + cañón).
 

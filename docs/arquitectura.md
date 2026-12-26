@@ -207,6 +207,14 @@ detecta un colisionador cuyo centro cae dentro del área. `resolver` evalúa el 
 paso de un wire y, si lo hay, deshace el movimiento con `wire_restore_backup` y lo reporta como
 `canMove: false, collisions: <id>`; ya no se resuelve deshabilitando el wire.
 
+Wires **decorativos**: `solid: false` los excluye de `wire_shapes_overlap`, de
+`wire_is_colliding_with` y de `wire_intersections`, así que no bloquean ni son bloqueados
+(aceras, anillo de la rotonda). `solid: true` (por defecto) es lo que colisiona.
+
+Bots: un `wire` con `plan` (lista de comandos) se conduce solo en `automat` con el mismo
+`wire_step` que el jugador —colisionadores, solape con otros wires y rollback incluidos—; si es
+el token seleccionado no se mueve por su cuenta. El plan rota una posición por tick.
+
 Límite que queda: las piezas no tienen vida ni daño propio (fase 3); chocan, pero no reciben
 impactos como entidad. Autoapuntado y vida/daño por pieza son las fases 2 y 3 de la propuesta
 (`20261226a-tokens-jerarquicos-wireframe`).

@@ -70,6 +70,8 @@ pub struct Token {
     pub parts: Vec<Part> = []
     /// Accumulated rotation applied to the root points (pieces turn with the chassis).
     pub parts_angle: f64 = 0.0
+    /// Un wire decorativo (`solid = false`) no bloquea ni es bloqueado.
+    pub solid: bool = true
     pub last_rad: f64 = 0.0
     pub bk_valid: bool = false
     pub bk_x: f64 = 0.0

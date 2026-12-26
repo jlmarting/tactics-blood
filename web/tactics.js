@@ -824,7 +824,7 @@ function renderTokenProps() {
   if ('message' in t) textInput(root, 'message', t.message, (v) => mutateTokenField('message', v))
   if ('msg' in t) textAreaInput(root, 'msg (;; salto)', t.msg, (v) => mutateTokenField('msg', v))
   if ('color' in t) textInput(root, 'color', t.color || '', (v) => mutateTokenField('color', v.trim() || 'white'))
-  for (const key of ['selectable', 'view_name', 'sub', 'collider_enabled', 'closed', 'radial']) {
+  for (const key of ['selectable', 'view_name', 'sub', 'collider_enabled', 'closed', 'radial', 'solid']) {
     if (key in t) checkInput(root, key, t[key], (v) => mutateTokenField(key, v))
   }
   if (t.kind === 'wire') renderPartsProps(root, t)

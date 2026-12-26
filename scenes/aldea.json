@@ -167,7 +167,8 @@
       "color": "white",
       "message": "acera norte",
       "selectable": true,
-      "view_name": false
+      "view_name": false,
+      "solid": false
     },
     {
       "kind": "wire",
@@ -191,7 +192,8 @@
       "color": "white",
       "message": "acera sur",
       "selectable": true,
-      "view_name": false
+      "view_name": false,
+      "solid": false
     },
     {
       "kind": "wire",
@@ -375,7 +377,8 @@
       "color": "white",
       "message": "anillo",
       "selectable": true,
-      "view_name": false
+      "view_name": false,
+      "solid": false
     },
     {
       "kind": "wire",
@@ -666,6 +669,314 @@
       "msg": "PLAZA;;ROTONDA",
       "color": "green",
       "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "bot-1",
+      "x": 700,
+      "y": 760,
+      "rad": 0,
+      "displ": 3,
+      "points": [
+        {
+          "x": 600,
+          "y": 718
+        },
+        {
+          "x": 800,
+          "y": 718
+        },
+        {
+          "x": 800,
+          "y": 802
+        },
+        {
+          "x": 600,
+          "y": 802
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "green",
+      "message": "bot",
+      "selectable": true,
+      "view_name": false,
+      "turn_deg": 1.2,
+      "bullet_count": 30,
+      "parts": [
+        {
+          "name": "morro",
+          "parent": null,
+          "pivot": {
+            "x": 800,
+            "y": 760
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -42
+            },
+            {
+              "x": 26,
+              "y": -26
+            },
+            {
+              "x": 26,
+              "y": 26
+            },
+            {
+              "x": 0,
+              "y": 42
+            }
+          ],
+          "closed": true,
+          "color": "lime"
+        },
+        {
+          "name": "turret",
+          "parent": null,
+          "pivot": {
+            "x": 700,
+            "y": 760
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": -40,
+              "y": -26
+            },
+            {
+              "x": 30,
+              "y": -26
+            },
+            {
+              "x": 46,
+              "y": 0
+            },
+            {
+              "x": 30,
+              "y": 26
+            },
+            {
+              "x": -40,
+              "y": 26
+            }
+          ],
+          "closed": true,
+          "color": "orange",
+          "control": "turret"
+        },
+        {
+          "name": "barrel",
+          "parent": "turret",
+          "pivot": {
+            "x": 46,
+            "y": 0
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": 5
+            },
+            {
+              "x": 0,
+              "y": 5
+            }
+          ],
+          "closed": true,
+          "color": "yellow",
+          "muzzle": {
+            "x": 70,
+            "y": 0
+          }
+        }
+      ],
+      "plan": [
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left"
+      ]
+    },
+    {
+      "kind": "wire",
+      "id": "bot-2",
+      "x": 1150,
+      "y": 800,
+      "rad": 0,
+      "displ": 3,
+      "points": [
+        {
+          "x": 1050,
+          "y": 758
+        },
+        {
+          "x": 1250,
+          "y": 758
+        },
+        {
+          "x": 1250,
+          "y": 842
+        },
+        {
+          "x": 1050,
+          "y": 842
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "green",
+      "message": "bot",
+      "selectable": true,
+      "view_name": false,
+      "turn_deg": 1.2,
+      "bullet_count": 30,
+      "parts": [
+        {
+          "name": "morro",
+          "parent": null,
+          "pivot": {
+            "x": 1250,
+            "y": 800
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -42
+            },
+            {
+              "x": 26,
+              "y": -26
+            },
+            {
+              "x": 26,
+              "y": 26
+            },
+            {
+              "x": 0,
+              "y": 42
+            }
+          ],
+          "closed": true,
+          "color": "lime"
+        },
+        {
+          "name": "turret",
+          "parent": null,
+          "pivot": {
+            "x": 1150,
+            "y": 800
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": -40,
+              "y": -26
+            },
+            {
+              "x": 30,
+              "y": -26
+            },
+            {
+              "x": 46,
+              "y": 0
+            },
+            {
+              "x": 30,
+              "y": 26
+            },
+            {
+              "x": -40,
+              "y": 26
+            }
+          ],
+          "closed": true,
+          "color": "orange",
+          "control": "turret"
+        },
+        {
+          "name": "barrel",
+          "parent": "turret",
+          "pivot": {
+            "x": 46,
+            "y": 0
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": 5
+            },
+            {
+              "x": 0,
+              "y": 5
+            }
+          ],
+          "closed": true,
+          "color": "yellow",
+          "muzzle": {
+            "x": 70,
+            "y": 0
+          }
+        }
+      ],
+      "plan": [
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left",
+        "up",
+        "left"
+      ]
     }
   ]
 }

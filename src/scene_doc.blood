@@ -114,6 +114,8 @@ pub enum TokenDoc {
         parts: Vec<PartDoc> = []
         bullet_count: i64 = 2000
         turn_deg: f64 = 10.0
+        solid: bool = true
+        plan: Vec<str> = []
     }
     Rectangle {
         id: str
@@ -240,7 +242,7 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
                 for cmd in plan { t.plan.push(parse_cmd(cmd)) }
                 world.tokens.push(move t)
             }
-            TokenDoc.Wire { id, x, y, rad, displ, points, closed, radial, color, message, selectable, view_name, parts, bullet_count, turn_deg } => {
+            TokenDoc.Wire { id, x, y, rad, displ, points, closed, radial, color, message, selectable, view_name, parts, bullet_count, turn_deg, solid, plan } => {
                 if id.len() == 0 || find_token_index(world.tokens, id).is_some() { return .None }
                 let t = new_wire(id, x, y)
                 t.rad = rad
@@ -255,6 +257,8 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
                 t.view_name = view_name
                 t.bullet_count = bullet_count
                 t.grad = turn_deg * PI / 180.0
+                t.solid = solid
+                for cmd in plan { t.plan.push(parse_cmd(cmd)) }
                 for p in points { t.points.push(Pt { x: p.x, y: p.y }) }
                 let pi: u64 = 0
                 while pi < parts.len() {
@@ -316,6 +320,12 @@ pub fn scene_doc_to_world(move doc: SceneDoc, now_ms: f64) -> Option<World> {
     }
     if world.tokens.len() == 0 { world.token_index = -1 }
     .Some(world)
+}
+
+priv fn wire_plan_names(t: Token) -> Vec<str> {
+    let out: Vec<str> = []
+    for cmd in t.plan { out.push(cmd_name(cmd).clone()) }
+    out
 }
 
 pub fn scene_doc_from_world(w: World) -> SceneDoc {
@@ -388,7 +398,9 @@ pub fn scene_doc_from_world(w: World) -> SceneDoc {
                 color: .Some(color_to_hex(t.wire_color)), message: t.message.clone(),
                 selectable: t.selectable, view_name: t.view_name,
                 parts: part_docs, bullet_count: t.bullet_count,
-                turn_deg: t.grad * 180.0 / PI
+                turn_deg: t.grad * 180.0 / PI,
+                solid: t.solid,
+                plan: wire_plan_names(t)
             })
         } else if t.kind is .Rectangle {
             docs.push(TokenDoc.Rectangle {

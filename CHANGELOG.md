@@ -9,6 +9,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Added
 
+- Wires **decorativos** (`solid: false`): no bloquean ni son bloqueados, para aceras y anillos.
+- **Bots**: un `wire` con `plan` (lista de comandos) se conduce solo con las mismas reglas de
+  colisión que el jugador; la escena `aldea` incluye dos tanques bot en circuito.
+- La escena `aldea` marca aceras y anillo como decorativos: solo casas, isleta y tanques
+  colisionan.
+
 - Tokens compuestos por wireframes jerárquicos (fase 1 de la propuesta
   `20261226a-tokens-jerarquicos-wireframe`): `Token.parts` con `Part` (`name`, `parent`,
   `pivot`, `rot`, `points` locales, `color`, `control`, `muzzle`, `health` reservado),

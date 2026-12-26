@@ -1,6 +1,25 @@
 /// Engine logic of tactics: resolver, automat, editor, input, options and the tick loop.
 namespace tactics
 
+/// Un paso de un wire: colisionadores, solape con otros wires y rollback si algo bloquea.
+priv fn wire_step(mut w: World, move tok: Token, cmd: u8, displ: f64) -> (Token, bool, Vec<str>) {
+    let t = tok
+    let blockers = build_blockers_all(w.tokens)
+    let (can_move, collisions) = wire_move_with_collision(mut t, cmd, displ, blockers)
+    let hits = collisions
+    let blocked = !can_move
+    for other in w.tokens {
+        if other.kind is .Wire || other.kind is .Rectangle {
+            if wire_shapes_overlap(t, other) {
+                hits.push(other.id.clone())
+                blocked = true
+            }
+        }
+    }
+    if blocked { let _ = wire_restore_backup(mut t) }
+    (move t, !blocked, hits)
+}
+
 pub fn build_blockers_excluding(tokens: [Token], exclude: i64) -> Vec<ColliderRef> {
     let out: Vec<ColliderRef> = []
     for i in 0..tokens.len() {
@@ -189,25 +208,11 @@ pub fn resolver(mut w: World) {
                 if token_has_move(w.tokens[idx]) {
                     let kind = w.tokens[idx].kind
                     if kind is .Wire {
-                        let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
                         let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
                         let displ = tok.displ
-                        let (can_move, collisions) = wire_move_with_collision(mut tok, cmd, displ, blockers)
-                        // Wire contra wire: no se comparte área. Se comprueba tras el paso y,
-                        // si hay solape, se deshace el movimiento (no se «deshabilita» el wire).
-                        let hits = collisions
-                        let blocked = !can_move
-                        for other in w.tokens {
-                            if other.kind is .Wire || other.kind is .Rectangle {
-                                if wire_shapes_overlap(tok, other) {
-                                    hits.push(other.id.clone())
-                                    blocked = true
-                                }
-                            }
-                        }
-                        if blocked { let _ = wire_restore_backup(mut tok) }
+                        let (tok, can_move, hits) = wire_step(mut w, move tok, cmd, displ)
                         insert_token(mut w.tokens, idx, move tok)
-                        w.engine_info = "${w.engine_info}canMove: ${bool_str(!blocked)}, collisions: ${join_strings(hits)}"
+                        w.engine_info = "${w.engine_info}canMove: ${bool_str(can_move)}, collisions: ${join_strings(hits)}"
                     } else if kind is .ColliderToken | .Shooter | .Auto {
                         let blockers = build_blockers_excluding(w.tokens, idx.to_i64())
                         let dbg = w.debug_mode
@@ -374,6 +379,20 @@ pub fn automat(mut w: World) {
                 let blockers = build_blockers_all(w.tokens)
                 let (_, _) = do_collider_move(mut tok, order, 2.0, blockers, false, mut w)
             }
+            insert_token(mut w.tokens, idx, move tok)
+        } else if kind is .Wire && w.tokens[idx].plan.len() > 0 && w.selected_index() != .Some(idx) {
+            // Bot: un wire con plan se conduce solo, con las mismas reglas que el jugador.
+            let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
+            let last = tok.plan.len() - 1
+            let order = tok.plan[last]
+            let j = last
+            while j > 0 {
+                tok.plan[j] = tok.plan[j - 1]
+                j -= 1
+            }
+            tok.plan[0] = order
+            let displ = tok.displ
+            let (tok, _, _) = wire_step(mut w, move tok, order, displ)
             insert_token(mut w.tokens, idx, move tok)
         } else if kind is .Bullet {
             let tok = match w.tokens.try_remove(idx) { .Some(t) => t, .None => tok_dummy() }
@@ -1003,4 +1022,21 @@ test "a wire cannot move into a shared area with another wire" {
     }
     assert !wire_shapes_overlap(w.tokens[0], w.tokens[1])
     assert w.tokens[0].x < 40.0
+}
+
+test "a wire with a plan drives itself" {
+    let w = blank_world(0.0)
+    let bot = new_wire("bot", 100.0, 100.0)
+    bot.points = [Pt.new(80.0, 80.0), Pt.new(120.0, 80.0), Pt.new(120.0, 120.0), Pt.new(80.0, 120.0)]
+    bot.displ = 4.0
+    bot.plan = [CMD_UP]
+    w.tokens.push(bot)
+    w.token_index = -1i64
+    let y0 = w.tokens[0].x
+    let i: u64 = 0
+    while i < 5u64 {
+        automat(mut w)
+        i += 1u64
+    }
+    assert w.tokens[0].x > y0 + 10.0
 }

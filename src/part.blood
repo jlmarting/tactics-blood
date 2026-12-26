@@ -437,3 +437,20 @@ test "shapes that share area collide even without crossing edges" {
     let c = Collider { x: 100.0, y: 100.0, rad: 0.0, radius: 10.0, enabled: true, sub: false }
     assert wire_is_colliding_with(big, c)
 }
+
+test "decorative wires neither block nor are blocked" {
+    let tank = new_wire("tank", 0.0, 0.0)
+    tank.points = [Pt.new(0.0, 0.0), Pt.new(40.0, 0.0), Pt.new(40.0, 40.0), Pt.new(0.0, 40.0)]
+    let curb = new_wire("acera", 0.0, 0.0)
+    curb.closed = false
+    curb.points = [Pt.new(20.0, -40.0), Pt.new(20.0, 80.0)]
+    assert wire_shapes_overlap(tank, curb)
+    curb.solid = false
+    assert !wire_shapes_overlap(tank, curb)
+    let c = Collider { x: 20.0, y: 20.0, rad: 0.0, radius: 5.0, enabled: true, sub: false }
+    let decor = new_wire("deco", 0.0, 0.0)
+    decor.points = [Pt.new(0.0, 0.0), Pt.new(40.0, 0.0)]
+    decor.solid = false
+    assert !wire_is_colliding_with(decor, c)
+    assert wire_intersections(tank, curb).len() == 0u64
+}
