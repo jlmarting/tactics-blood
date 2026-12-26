@@ -551,6 +551,7 @@ pub fn key_press(mut w: World, code: u32) {
             wt.points.push(Pt { x: p.x, y: p.y })
         }
         wire_set_center(mut wt)
+        wire_refresh_bound(mut wt)
         w.tokens.push(move wt)
         let _ = w.set_token(id)
         w.drawing.clear()

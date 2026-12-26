@@ -72,7 +72,9 @@ pub struct Token {
     pub parts_angle: f64 = 0.0
     /// Un wire decorativo (`solid = false`) no bloquea ni es bloqueado.
     pub solid: bool = true
-    /// Radio del círculo que engloba casco y piezas (prefiltro de colisión).
+    /// Círculo que engloba casco y piezas (prefiltro de colisión), centrado en la forma.
+    pub bound_x: f64 = 0.0
+    pub bound_y: f64 = 0.0
     pub bound_r: f64 = 0.0
     pub last_rad: f64 = 0.0
     pub bk_valid: bool = false

@@ -200,12 +200,20 @@ coordenadas de mundo, y es lo que usan `wire_intersections` (wire contra wire) y
 `wire_is_colliding_with` (wire contra colisionador). Así el morro o el cañón no atraviesan
 nada: una pieza que sobresale del casco detiene el token igual que un vértice del casco.
 
-**Descarte rápido por círculo.** Cada wire expone `wire_bound_radius` (distancia máxima desde
+**Descarte rápido por círculo.** Cada wire expone un círculo con **centro en la forma**
+(`bound_x`/`bound_y`, centro de la caja del casco y sus piezas) y radio `bound_r` (distancia máxima desde
 `(x,y)` a cualquier vértice del casco o de sus piezas), cacheada en `Token.bound_r` y refrescada
 en cada punto que cambia la geometría (`wire_apply_move`, `wire_restore_backup`,
 `translate_token`, `part_rotate` y la carga de escena). Las tres comprobaciones salen antes del
 cálculo fino si `distancia² > (r1 + r2)²`: el círculo es sólo un prefiltro, nunca cambia el
-resultado.
+resultado. Se centra en la forma, no en `(x,y)`, porque hay wires autorizados con el token en el
+origen y los vértices lejos: con el centro en `(x,y)` el círculo salía enorme y el prefiltro no
+descartaba nada.
+
+**Ver colisionadores.** Con la opción activa se dibuja, para cada wire sólido, sus aristas de
+colisión (casco y piezas) en rojo y su círculo envolvente en magenta, ambos como trazos
+**discontinuos animados** (`emit_dashed`, `emit_dashed_circle`, con desfase tomado de
+`now_ms`). Los wires decorativos no se dibujan: no colisionan.
 
 **Sin desplazar el vector.** `wire_step` mueve el token en su hueco con `std.mem.replace` sobre
 `w.tokens[idx]` (dejando un dummy temporal) en vez de `try_remove` + `insert_token`, que era

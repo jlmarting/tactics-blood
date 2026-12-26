@@ -139,31 +139,55 @@ pub fn wire_move(mut t: Token, cmd: u8, displ: f64) -> MoveResult {
 /// Aristas de colisión del wire: el casco y las aristas de todas sus piezas en mundo.
 /// Radio del círculo que engloba el casco y todas las piezas, con centro en el token.
 /// Es el prefiltro de colisión: si dos círculos no se tocan, no hay colisión posible.
-/// Recalcula `bound_r`. Se llama en cada punto que cambia la geometría.
+/// Recalcula el círculo envolvente (centro en el centro de la caja de la forma). Se llama en
+/// cada punto que cambia la geometría.
 pub fn wire_refresh_bound(mut t: Token) {
-    t.bound_r = wire_measure_bound(t)
-}
-
-priv fn wire_measure_bound(t: Token) -> f64 {
-    let r = 0.0
+    let minx = t.x
+    let miny = t.y
+    let maxx = t.x
+    let maxy = t.y
+    let any = false
     for p in t.points {
-        let d = ((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y))
-        if d > r { r = d }
+        if !any || p.x < minx { minx = p.x }
+        if !any || p.y < miny { miny = p.y }
+        if !any || p.x > maxx { maxx = p.x }
+        if !any || p.y > maxy { maxy = p.y }
+        any = true
     }
     let k: u64 = 0
     while k < t.parts.len() {
         for p in part_world_points(t, k) {
-            let d = ((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y))
-            if d > r { r = d }
+            if !any || p.x < minx { minx = p.x }
+            if !any || p.y < miny { miny = p.y }
+            if !any || p.x > maxx { maxx = p.x }
+            if !any || p.y > maxy { maxy = p.y }
+            any = k >= 0u64
         }
         k += 1u64
     }
-    std.f64.sqrt(r)
+    t.bound_x = (minx + maxx) / 2.0
+    t.bound_y = (miny + maxy) / 2.0
+    let dx = maxx - t.bound_x
+    let dy = maxy - t.bound_y
+    t.bound_r = std.f64.sqrt((dx * dx) + (dy * dy))
 }
 
 /// Radio cacheado; si aún no se calculó (0) se mide al vuelo.
 pub fn wire_bound_radius(t: Token) -> f64 {
-    if t.bound_r > 0.0 { t.bound_r } else { wire_measure_bound(t) }
+    let c = bound_circle(t)
+    c.2
+}
+
+/// Centro y radio del círculo envolvente: caché si está, medida si no (nunca media caché).
+priv fn bound_circle(t: Token) -> (f64, f64, f64) {
+    if t.bound_r > 0.0 { return (t.bound_x, t.bound_y, t.bound_r) }
+    let c = new_wire("", 0.0, 0.0)
+    c.points = t.points.clone()
+    for p in t.parts { c.parts.push(p.clone()) }
+    c.x = t.x
+    c.y = t.y
+    wire_refresh_bound(mut c)
+    (c.bound_x, c.bound_y, c.bound_r)
 }
 
 pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
@@ -193,9 +217,10 @@ pub fn wire_shape_vectors(t: Token) -> Vec<Vector> {
 
 pub fn wire_is_colliding_with(t: Token, c: Collider) -> bool {
     if !t.config_enabled || !c.enabled || !t.solid { return false }
-    let rr = wire_bound_radius(t) + c.radius
-    let dx = t.x - c.x
-    let dy = t.y - c.y
+    let bc = bound_circle(t)
+    let rr = bc.2 + c.radius
+    let dx = bc.0 - c.x
+    let dy = bc.1 - c.y
     if (dx * dx) + (dy * dy) > rr * rr { return false }
     let n = t.points.len()
     if n == 0 { return false }
@@ -289,9 +314,11 @@ priv fn wire_vertices_inside(inner: Token, outer: Token) -> bool {
 pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
     if !a.config_enabled || !b.config_enabled || !a.solid || !b.solid { return false }
     // Descarte rápido: si los círculos envolventes no se tocan, no hay colisión posible.
-    let rr = wire_bound_radius(a) + wire_bound_radius(b)
-    let dx = a.x - b.x
-    let dy = a.y - b.y
+    let ca = bound_circle(a)
+    let cb = bound_circle(b)
+    let rr = ca.2 + cb.2
+    let dx = ca.0 - cb.0
+    let dy = ca.1 - cb.1
     if (dx * dx) + (dy * dy) > rr * rr { return false }
     let va = wire_shape_vectors(a)
     let vb = wire_shape_vectors(b)
@@ -308,9 +335,11 @@ pub fn wire_shapes_overlap(a: Token, b: Token) -> bool {
 pub fn wire_intersections(a: Token, b: Token) -> Vec<Pt> {
     let result: Vec<Pt> = []
     if !a.solid || !b.solid { return result }
-    let rr = wire_bound_radius(a) + wire_bound_radius(b)
-    let dx = a.x - b.x
-    let dy = a.y - b.y
+    let ca = bound_circle(a)
+    let cb = bound_circle(b)
+    let rr = ca.2 + cb.2
+    let dx = ca.0 - cb.0
+    let dy = ca.1 - cb.1
     if (dx * dx) + (dy * dy) > rr * rr { return result }
     let va = wire_shape_vectors(a)
     let vb = wire_shape_vectors(b)
@@ -446,25 +475,43 @@ test "the wire centre stays on the hull centroid after moving" {
     assert std.f64.abs(cy - t.y) < 1.0e-9
 }
 
-test "wire bound radius covers the hull and its pieces" {
+test "the bound circle is centred on the shape and covers it" {
     let t = new_wire("tank", 0.0, 0.0)
     t.points = [Pt.new(-100.0, -42.0), Pt.new(100.0, -42.0), Pt.new(100.0, 42.0), Pt.new(-100.0, 42.0)]
-    let r0 = wire_bound_radius(t)
-    assert std.f64.abs(r0 - 108.462) < 0.01
-    // una pieza cuyo vértice queda a 200 px del centro
+    wire_refresh_bound(mut t)
+    assert std.f64.abs(t.bound_r - 108.462) < 0.01
+    assert std.f64.abs(t.bound_x) < 1.0e-9 && std.f64.abs(t.bound_y) < 1.0e-9
     t.parts.push(Part {
         name: "morro"
         parent: -1i64
         pivot: Pt.new(100.0, 0.0)
         points: [Pt.new(0.0, -40.0), Pt.new(100.0, 0.0), Pt.new(0.0, 40.0)]
     })
-    assert std.f64.abs(wire_bound_radius(t) - 200.0) < 0.01
-    // al girar la pieza 90°, su vértice lejano cambia de sitio pero el radio sigue cubriéndolo
+    wire_refresh_bound(mut t)
+    assert std.f64.abs(t.bound_x - 50.0) < 1.0e-9
+    assert t.bound_r < 200.0
+    assert bound_covers(t)
     let _ = part_rotate(mut t, "morro", PI / 2.0)
-    assert wire_bound_radius(t) >= 140.0
-    let f = part_world_points(t, 0u64)
-    for p in f {
-        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
-        assert d <= wire_bound_radius(t) + 1.0e-9
-    }
+    assert bound_covers(t)
 }
+
+/// ¿Cae todo vértice (casco y piezas) dentro del círculo cacheado?
+priv fn bound_covers(t: Token) -> bool {
+    let r = wire_bound_radius(t)
+    for p in t.points {
+        let dx = p.x - t.bound_x
+        let dy = p.y - t.bound_y
+        if (dx * dx) + (dy * dy) > (r * r) + 1.0e-9 { return false }
+    }
+    let k: u64 = 0
+    while k < t.parts.len() {
+        for p in part_world_points(t, k) {
+            let dx = p.x - t.bound_x
+            let dy = p.y - t.bound_y
+            if (dx * dx) + (dy * dy) > (r * r) + 1.0e-9 { return false }
+        }
+        k += 1u64
+    }
+    true
+}
+

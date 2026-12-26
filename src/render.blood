@@ -177,6 +177,68 @@ priv fn emit_collider_draw(mut recs: std.bytes.Bytes, t: Token, cam_x: f64, cam_
     }
 }
 
+pub const COLLISION_DASH: f64 = 6.0
+
+/// Segmento discontinuo: emite trozos alternos de `COLLISION_DASH`, desplazados por `phase`
+/// para que parezcan correr a lo largo de la arista.
+priv fn emit_dashed(mut recs: std.bytes.Bytes, ax: f64, ay: f64, bx: f64, by: f64, color: u32, lw: f64, phase: f64) {
+    let dx = bx - ax
+    let dy = by - ay
+    let len = std.f64.sqrt((dx * dx) + (dy * dy))
+    if len <= 0.001 { return }
+    let ux = dx / len
+    let uy = dy / len
+    let step = COLLISION_DASH * 2.0
+    let start = -phase
+    let i: u64 = 0
+    while i < 256u64 {
+        let s = start + step * i.to_f64()
+        if s >= len { break }
+        let e = s + COLLISION_DASH
+        let s0 = if s < 0.0 { 0.0 } else { s }
+        let e0 = if e > len { len } else { e }
+        if e0 > s0 {
+            emit_line(mut recs, ax + (ux * s0), ay + (uy * s0), ax + (ux * e0), ay + (uy * e0), color, lw)
+        }
+        i += 1u64
+    }
+}
+
+/// Círculo discontinuo (muestreado en arcos) para el prefiltro de colisión.
+priv fn emit_dashed_circle(mut recs: std.bytes.Bytes, cx: f64, cy: f64, r: f64, color: u32, lw: f64, phase: f64) {
+    let steps: u64 = 48u64
+    let step = TAU / steps.to_f64()
+    let off = phase_frac(phase) * step
+    let i: u64 = 0
+    while i < steps {
+        let a0 = (step * i.to_f64()) + off
+        let a1 = a0 + (step * 0.5)
+        emit_line(mut recs,
+            cx + (std.f64.cos(a0) * r), cy + (std.f64.sin(a0) * r),
+            cx + (std.f64.cos(a1) * r), cy + (std.f64.sin(a1) * r), color, lw)
+        i += 1u64
+    }
+}
+
+/// Fracción 0..1 del desfase (para animar el trazo sin depender de la escala del tiempo).
+priv fn phase_frac(phase: f64) -> f64 {
+    let f = phase / (COLLISION_DASH * 2.0)
+    let n = std.f64.trunc(f)
+    f - n
+}
+
+/// Forma de colisión de un wire: círculo envolvente (prefiltro) + aristas de casco y piezas,
+/// dibujados como trazos discontinuos animados.
+priv fn emit_wire_collision_draw(mut recs: std.bytes.Bytes, t: Token, cam_x: f64, cam_y: f64, phase: f64) {
+    let c = rel_pos(t.bound_x, t.bound_y, cam_x, cam_y, true)
+    emit_dashed_circle(mut recs, c.x, c.y, wire_bound_radius(t), C_MAGENTA, 2.0, phase)
+    for v in wire_shape_vectors(t) {
+        let pa = v.a.get_rel_pt(cam_x, cam_y)
+        let pb = v.b.get_rel_pt(cam_x, cam_y)
+        emit_dashed(mut recs, pa.x, pa.y, pb.x, pb.y, C_RED, 2.0, phase)
+    }
+}
+
 priv fn emit_ttext_draw(mut recs: std.bytes.Bytes, mut strs: std.bytes.Bytes, t: Token) {
     let lines = ttext_lines(t.msg)
     let ry = t.y
@@ -253,6 +315,8 @@ pub fn render_build(mut w: World) {
     let cam_x = w.cam_x
     let cam_y = w.cam_y
     let dbg = w.debug_mode
+    // desfase animado de los trazos de colisión
+    let phase = w.now_ms / 25.0
     let vids = w.view_ids
     let vcols = w.view_colliders
     let i: u64 = 0
@@ -281,6 +345,10 @@ pub fn render_build(mut w: World) {
         }
         if vcols && w.tokens[i].has_collider {
             emit_collider_draw(mut recs, w.tokens[i], cam_x, cam_y)
+        }
+        // Los wires colisionan por polígono: se dibuja su círculo envolvente y sus aristas.
+        if vcols && w.tokens[i].kind is .Wire && w.tokens[i].solid {
+            emit_wire_collision_draw(mut recs, w.tokens[i], cam_x, cam_y, phase)
         }
         i += 1
     }
@@ -405,4 +473,50 @@ test "snapshot reports counts and selected token" {
     assert total == 213u32
     let selectable = w.snap_buf[8].to_u32() | (w.snap_buf[9].to_u32() << 8u32) | (w.snap_buf[10].to_u32() << 16u32) | (w.snap_buf[11].to_u32() << 24u32)
     assert selectable == 7u32
+}
+
+test "view colliders draws the wire collision shape and its bound circle" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(60.0, 80.0), Pt.new(140.0, 80.0), Pt.new(140.0, 120.0), Pt.new(60.0, 120.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(-10.0, -10.0), Pt.new(10.0, -10.0), Pt.new(10.0, 10.0), Pt.new(-10.0, 10.0)]
+    })
+    w.tokens.push(t)
+    w.view_colliders = false
+    render_build(mut w)
+    let off = w.render_buf[0].to_u64() | (w.render_buf[1].to_u64() << 8u64) | (w.render_buf[2].to_u64() << 16u64) | (w.render_buf[3].to_u64() << 24u64)
+    w.view_colliders = true
+    render_build(mut w)
+    let on = w.render_buf[0].to_u64() | (w.render_buf[1].to_u64() << 8u64) | (w.render_buf[2].to_u64() << 16u64) | (w.render_buf[3].to_u64() << 24u64)
+    // círculo envolvente + aristas del casco y de la torreta
+    assert on > off + 4u64
+}
+
+test "collision strokes are dashed and animated" {
+    let w = new_world("rectangles", 0.0)
+    resize(mut w, 800.0, 600.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(40.0, 60.0), Pt.new(160.0, 60.0), Pt.new(160.0, 140.0), Pt.new(40.0, 140.0)]
+    w.tokens.push(t)
+    w.view_colliders = true
+    w.now_ms = 0.0
+    render_build(mut w)
+    let a = w.render_buf.clone()
+    w.now_ms = 500.0
+    render_build(mut w)
+    let b = w.render_buf.clone()
+    // el trazo es discontinuo (más comandos que aristas) y el desfase cambia con el tiempo
+    assert a.len() == b.len()
+    let differs = false
+    let i: u64 = 0
+    while i < a.len() {
+        if a[i] != b[i] { differs = true }
+        i += 1u64
+    }
+    assert differs
 }

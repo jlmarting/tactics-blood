@@ -489,11 +489,13 @@ test "the cached bound radius always covers the whole shape" {
     translate_token(mut t, 30.0, -10.0)
     let r = wire_bound_radius(t)
     for p in part_world_points(t, 0u64) {
-        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
-        assert d <= r + 1.0e-9
+        let dx = p.x - t.bound_x
+        let dy = p.y - t.bound_y
+        assert (dx * dx) + (dy * dy) <= (r * r) + 1.0e-9
     }
     for p in t.points {
-        let d = std.f64.sqrt(((p.x - t.x) * (p.x - t.x)) + ((p.y - t.y) * (p.y - t.y)))
-        assert d <= r + 1.0e-9
+        let dx = p.x - t.bound_x
+        let dy = p.y - t.bound_y
+        assert (dx * dx) + (dy * dy) <= (r * r) + 1.0e-9
     }
 }
