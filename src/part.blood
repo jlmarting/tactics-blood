@@ -1,0 +1,278 @@
+/// Composite wireframe pieces: hierarchy, pivots and composed transforms.
+namespace tactics
+
+pub const PART_CONTROL_NONE: u8 = 0u8
+pub const PART_CONTROL_TURRET: u8 = 1u8
+pub const PART_MAX_DEPTH: u64 = 4u64
+
+/// One piece of a composite token. `points` are local to the piece (relative to `pivot`,
+/// which lives in the parent's coordinate system: world coordinates when `parent < 0`).
+pub struct Part {
+    pub name: str = ""
+    pub parent: i64 = -1i64
+    pub pivot: Pt = Pt { x: 0.0, y: 0.0 }
+    pub rot: f64 = 0.0
+    pub points: Vec<Pt> = []
+    pub closed: bool = true
+    pub color: u32 = C_WHITE
+    pub has_muzzle: bool = false
+    pub muzzle: Pt = Pt { x: 0.0, y: 0.0 }
+    pub control: u8 = PART_CONTROL_NONE
+    /// Reserved for phase 3 (per-piece damage); unused in phase 1.
+    pub health: f64 = 0.0
+    pub max_health: f64 = 0.0
+}
+
+/// World frame of a piece: origin of its local coordinates plus accumulated angle.
+@derive(Copy)
+pub struct Frame {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub angle: f64 = 0.0
+}
+
+priv fn rotate_pt(p: Pt, angle: f64) -> Pt {
+    let c = std.f64.cos(angle)
+    let s = std.f64.sin(angle)
+    Pt { x: (c * p.x) - (s * p.y), y: (s * p.x) + (c * p.y) }
+}
+
+/// Root mapping: rotation around the token centre, the convention of `wire_apply_move`.
+priv fn root_map(t: Token, p: Pt) -> Pt {
+    let r = rotate_pt(Pt { x: p.x - t.x, y: p.y - t.y }, t.rad)
+    Pt { x: t.x + r.x, y: t.y + r.y }
+}
+
+/// Maps a point of the parent's coordinate system to world coordinates.
+priv fn parent_map(t: Token, parent: i64, p: Pt, depth: u64) -> Pt {
+    if parent < 0i64 { return root_map(t, p) }
+    let f = frame_at(t, parent.to_u64(), depth + 1u64)
+    let r = rotate_pt(p, f.angle)
+    Pt { x: f.x + r.x, y: f.y + r.y }
+}
+
+priv fn frame_at(t: Token, i: u64, depth: u64) -> Frame {
+    if i >= t.parts.len() || depth > PART_MAX_DEPTH {
+        return Frame { x: t.x, y: t.y, angle: t.rad }
+    }
+    let p = t.parts[i]
+    let parent_angle = if p.parent < 0i64 {
+        t.rad
+    } else {
+        frame_at(t, p.parent.to_u64(), depth + 1u64).angle
+    }
+    let origin = parent_map(t, p.parent, p.pivot, depth)
+    Frame { x: origin.x, y: origin.y, angle: parent_angle + p.rot }
+}
+
+/// World frame (pivot position and accumulated angle) of piece `i`.
+pub fn part_frame(t: Token, i: u64) -> Frame {
+    frame_at(t, i, 0u64)
+}
+
+/// Vertices of piece `i` in world coordinates.
+pub fn part_world_points(t: Token, i: u64) -> Vec<Pt> {
+    let out: Vec<Pt> = []
+    if i >= t.parts.len() { return out }
+    let f = part_frame(t, i)
+    for p in t.parts[i].points {
+        let r = rotate_pt(p, f.angle)
+        out.push(Pt { x: f.x + r.x, y: f.y + r.y })
+    }
+    out
+}
+
+pub fn part_name_index(t: Token, name: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < t.parts.len() {
+        if t.parts[i].name == name { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Index of the first piece that carries a muzzle (None when the token cannot shoot pieces).
+pub fn part_has_muzzle_index(t: Token) -> Option<u64> {
+    let i: u64 = 0
+    while i < t.parts.len() {
+        if t.parts[i].has_muzzle { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Index of the first piece flagged as a turret (operator-controlled rotation).
+pub fn part_turret_index(t: Token) -> Option<u64> {
+    let i: u64 = 0
+    while i < t.parts.len() {
+        if t.parts[i].control == PART_CONTROL_TURRET { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub fn part_depth(t: Token, i: u64) -> u64 {
+    let depth: u64 = 0
+    let cur = i
+    let steps: u64 = 0
+    while steps < PART_MAX_DEPTH + 1u64 {
+        if cur >= t.parts.len() { return depth }
+        let parent = t.parts[cur].parent
+        if parent < 0i64 { return depth }
+        depth += 1u64
+        cur = parent.to_u64()
+        steps += 1u64
+    }
+    PART_MAX_DEPTH + 1u64
+}
+
+/// Validates the piece tree. `.None` means valid; `.Some(reason)` explains the rejection.
+pub fn part_validate(t: Token) -> Option<str> {
+    let i: u64 = 0
+    while i < t.parts.len() {
+        let p = t.parts[i]
+        if p.name.len() == 0 { return .Some("piece without name") }
+        if p.parent < -1i64 { return .Some("invalid parent for ${p.name}") }
+        if p.parent >= 0i64 && p.parent.to_u64() >= i {
+            return .Some("parent after child in ${p.name}")
+        }
+        if p.control != PART_CONTROL_NONE && p.control != PART_CONTROL_TURRET {
+            return .Some("unknown control in ${p.name}")
+        }
+        if part_depth(t, i) > PART_MAX_DEPTH {
+            return .Some("piece tree too deep at ${p.name}")
+        }
+        let j: u64 = 0
+        while j < i {
+            if t.parts[j].name == p.name { return .Some("duplicated piece ${p.name}") }
+            j += 1
+        }
+        i += 1
+    }
+    .None
+}
+
+/// Adds `delta` to the local rotation of the named piece.
+pub fn part_rotate(mut t: Token, name: str, delta: f64) -> bool {
+    match part_name_index(t, name) {
+        .Some(i) => {
+            t.parts[i].rot += delta
+            true
+        }
+        .None => false
+    }
+}
+
+/// World position of the muzzle of piece `i` and its world angle (None without muzzle).
+pub fn part_muzzle(t: Token, i: u64) -> Option<Frame> {
+    if i >= t.parts.len() { return .None }
+    let p = t.parts[i]
+    if !p.has_muzzle { return .None }
+    let f = part_frame(t, i)
+    let r = rotate_pt(p.muzzle, f.angle)
+    .Some(Frame { x: f.x + r.x, y: f.y + r.y, angle: f.angle })
+}
+
+priv fn near(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) < 1.0e-9
+}
+
+test "piece without rotation maps to the pivot" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(0.0, 0.0), Pt.new(10.0, 0.0)]
+    })
+    let w = part_world_points(t, 0u64)
+    assert w.len() == 2u64
+    assert near(w[0].x, 100.0) && near(w[0].y, 100.0)
+    assert near(w[1].x, 110.0) && near(w[1].y, 100.0)
+}
+
+test "root rotation orbits the piece pivot around the centre" {
+    let t = new_wire("tank", 50.0, 50.0)
+    t.rad = PI / 2.0
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: [Pt.new(0.0, 0.0)]
+    })
+    let f = part_frame(t, 0u64)
+    assert near(f.x, 0.0) && near(f.y, 100.0)
+    assert near(f.angle, PI / 2.0)
+    let w = part_world_points(t, 0u64)
+    assert near(w[0].x, f.x) && near(w[0].y, f.y)
+}
+
+test "rotating a piece leaves the root untouched" {
+    let t = new_wire("tank", 50.0, 50.0)
+    t.points = [Pt.new(0.0, 0.0), Pt.new(100.0, 0.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(50.0, 50.0)
+        points: [Pt.new(10.0, 0.0)]
+    })
+    assert part_rotate(mut t, "turret", PI / 2.0)
+    assert near(t.x, 50.0) && near(t.y, 50.0) && near(t.rad, 0.0)
+    assert near(t.points[0].x, 0.0) && near(t.points[1].x, 100.0)
+    let f = part_frame(t, 0u64)
+    assert near(f.angle, PI / 2.0)
+    assert near(f.x, 50.0) && near(f.y, 50.0)
+}
+
+test "two levels compose angles and pivots" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "arm"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        rot: PI / 2.0
+        points: []
+    })
+    t.parts.push(Part {
+        name: "hand"
+        parent: 0i64
+        pivot: Pt.new(10.0, 0.0)
+        rot: PI / 2.0
+        points: []
+    })
+    let f = part_frame(t, 1u64)
+    assert near(f.angle, PI)
+    assert near(f.x, 0.0) && near(f.y, 10.0)
+}
+
+test "validation rejects forward parents and duplicated names" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part { name: "a", parent: 1i64, points: [] })
+    t.parts.push(Part { name: "b", parent: -1i64, points: [] })
+    assert part_validate(t) is .Some(_)
+    let u = new_wire("tank", 0.0, 0.0)
+    u.parts.push(Part { name: "a", parent: -1i64, points: [] })
+    u.parts.push(Part { name: "a", parent: -1i64, points: [] })
+    assert part_validate(u) is .Some(_)
+    let v = new_wire("tank", 0.0, 0.0)
+    v.parts.push(Part { name: "a", parent: -1i64, points: [] })
+    assert part_validate(v) is .None
+}
+
+test "muzzle composes the piece angle" {
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        has_muzzle: true
+        muzzle: Pt.new(20.0, 0.0)
+    })
+    let far = Frame { x: -1.0, y: -1.0, angle: -1.0 }
+    let f = part_muzzle(t, 0u64).unwrap_or(far)
+    assert near(f.x, 120.0) && near(f.y, 100.0) && near(f.angle, 0.0)
+    let _ = part_rotate(mut t, "turret", PI / 2.0)
+    let g = part_muzzle(t, 0u64).unwrap_or(far)
+    assert near(g.x, 100.0) && near(g.y, 120.0) && near(g.angle, PI / 2.0)
+}

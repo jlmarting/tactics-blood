@@ -66,6 +66,8 @@ pub struct Token {
     pub collider_enabled: bool = true
     // wire / rectangle geometry and backup
     pub points: Vec<Pt> = []
+    /// Composite wireframe pieces (phase 1 of hierarchical tokens); empty for plain tokens.
+    pub parts: Vec<Part> = []
     pub last_rad: f64 = 0.0
     pub bk_valid: bool = false
     pub bk_x: f64 = 0.0
