@@ -94,6 +94,25 @@ pub fn do_collider_move(mut tok: Token, cmd: u8, displ: f64, blockers: [Collider
     (true, collisions)
 }
 
+/// True when the token can shoot: Shooters, and wires that carry a piece with a muzzle.
+pub fn token_can_fire(t: Token) -> bool {
+    if t.kind is .Shooter { return true }
+    t.kind is .Wire && part_has_muzzle_index(t).is_some()
+}
+
+/// Bullet origin and heading: the piece muzzle when present, the classic 65px offset otherwise.
+pub fn fire_frame(t: Token) -> Frame {
+    if part_has_muzzle_index(t) is .Some(mi) {
+        if part_muzzle(t, mi) is .Some(f) { return f }
+    }
+    let c = t.get_center()
+    Frame {
+        x: c.x + std.f64.cos(t.rad) * 65.0
+        y: c.y + std.f64.sin(t.rad) * 65.0
+        angle: t.rad
+    }
+}
+
 /// Game.resolver: applies held command keys to the selected token.
 pub fn resolver(mut w: World) {
     let ci: u64 = 0
@@ -101,7 +120,7 @@ pub fn resolver(mut w: World) {
         let cmd = w.mapkey[ci]
         if cmd == CMD_FIRE {
             if w.selected_index() is .Some(idx) {
-                if w.tokens[idx].kind is .Shooter {
+                if token_can_fire(w.tokens[idx]) {
                     if w.tokens[idx].reloading && (w.now_ms - w.tokens[idx].shot_time_ms) >= 90.0 {
                         w.tokens[idx].reloading = false
                     }
@@ -109,11 +128,11 @@ pub fn resolver(mut w: World) {
                     let can_fire = !tok.reloading && tok.bullet_count != 0
                     let bullet: Option<Token> = .None
                     if can_fire {
-                        let center = tok.get_center()
-                        let bx = center.x + std.f64.cos(tok.rad) * 65.0
-                        let by = center.y + std.f64.sin(tok.rad) * 65.0
+                        let shot = fire_frame(tok)
+                        let bx = shot.x
+                        let by = shot.y
                         let bid = "${tok.id}_${tok.bullet_count}"
-                        let b = new_bullet(bid, bx, by, tok.rad, 8.0)
+                        let b = new_bullet(bid, bx, by, shot.angle, 8.0)
                         b.effect = w.effect
                         b.start_time_ms = w.now_ms
                         tok.bullet_count -= 1
@@ -643,4 +662,77 @@ test "player moves with arrow command and stays in sync" {
     let _ = tick(mut w, 20.0)
     // first logic tick moves player unless colliding; with no blockers nearby it advances
     assert w.tokens[idx].x != x0 || w.tokens[idx].y != 50.0
+}
+
+priv fn approx(a: f64, b: f64) -> bool {
+    std.f64.abs(a - b) < 1.0e-9
+}
+
+test "wire with a muzzle fires from the piece muzzle" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.bullet_count = 5
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        has_muzzle: true
+        muzzle: Pt.new(20.0, 0.0)
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 2u64
+    let b = w.tokens[1]
+    assert b.kind is .Bullet
+    assert b.x == 120.0 && b.y == 100.0
+    assert approx(b.rad, 0.0)
+}
+
+test "muzzle shot follows the piece rotation" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.bullet_count = 5
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        has_muzzle: true
+        muzzle: Pt.new(20.0, 0.0)
+    })
+    let _ = part_rotate(mut t, "turret", PI / 2.0)
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 2u64
+    let b = w.tokens[1]
+    assert b.x == 100.0 && b.y == 120.0
+    assert approx(b.rad, PI / 2.0)
+}
+
+test "wire without muzzle does not fire" {
+    let w = blank_world(0.0)
+    let t = new_wire("wall", 0.0, 0.0)
+    t.points = [Pt.new(0.0, 0.0), Pt.new(10.0, 0.0)]
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 1u64
+}
+
+test "shooter without pieces keeps the 65px offset" {
+    let w = blank_world(0.0)
+    let t = new_shooter("hero", 0.0, 0.0, 0.0, "", 0.0, 0.0)
+    w.tokens.push(t)
+    w.token_index = 0
+    w.mapkey.push(CMD_FIRE)
+    resolver(mut w)
+    assert w.tokens.len() == 2u64
+    let b = w.tokens[1]
+    assert b.x == 65.0 && b.y == 0.0
 }
