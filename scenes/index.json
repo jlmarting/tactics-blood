@@ -29,6 +29,11 @@
       "id": "aldea-200",
       "name": "Aldea · prueba de carga (200 bots)",
       "file": "scenes/aldea-200.json"
+    },
+    {
+      "id": "aldea-15",
+      "name": "Aldea · 15 bots",
+      "file": "scenes/aldea-15.json"
     }
   ]
 }
