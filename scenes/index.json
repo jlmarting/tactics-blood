@@ -24,6 +24,11 @@
       "id": "aldea",
       "name": "Aldea (calles y rotonda)",
       "file": "scenes/aldea.json"
+    },
+    {
+      "id": "aldea-200",
+      "name": "Aldea · prueba de carga (200 bots)",
+      "file": "scenes/aldea-200.json"
     }
   ]
 }
