@@ -33,6 +33,9 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
   (clic + `n`) queda detrás de ella. Apagada, el clic del ratón apunta.
 - Host: sección **Piezas** en el editor con alta/baja, padre, pivote, giro, color, control,
   boca y puntos, y resaltado de la pieza en el canvas.
+- Escena `scenes/aldea.json`: pueblo en wires para probar la conducción — Calle Mayor con
+  aceras (líneas abiertas que bloquean el cruce), cinco casas con tejado, árboles, rotonda con
+  isleta cerrada y anillo con hueco de entrada, y el tanque como jugador.
 - Escena `scenes/tanque.json` (casco + morro + torreta + cañón) y 24 tests Blood nuevos (83 en
   total) con smoke WASM ampliado.
 - `turn_deg` en el JSON de wire (grados de giro por tick, 10 por defecto): el tanque usa 1,2

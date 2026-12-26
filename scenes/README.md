@@ -37,6 +37,10 @@ del chasis: un tanque con 1–2 grados gira pesado y realista (≈60–120 °/s)
 wire con `muzzle` dispara desde la boca de esa pieza y acepta `bullet_count`. Ejemplo:
 `tanque.json` (chasis + torreta + cañón).
 
+Escenas incluidas: `general` (213 tokens del original), `rectangles`, `ejemplo` (los 7 tipos),
+`tanque` (piezas jerárquicas) y `aldea` (pueblo para probar la conducción: Calle Mayor con
+aceras, cinco casas con tejado, árboles, rotonda con isleta y anillo, y el tanque).
+
 ## Cargar una escena nueva
 
 1. Créala en el **Editor de escenas** (`Controles → Editor de escenas`) o importa un JSON.

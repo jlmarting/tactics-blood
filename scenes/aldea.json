@@ -1,0 +1,671 @@
+{
+  "schema_version": 1,
+  "name": "aldea",
+  "effect": "damage",
+  "selected": "tank",
+  "config": {
+    "view_grid": true,
+    "view_colliders": false,
+    "view_ids": false,
+    "debug_mode": false,
+    "auto_fps": true,
+    "viewport_enabled": false,
+    "grid_granularity": 50
+  },
+  "tokens": [
+    {
+      "kind": "wire",
+      "id": "tank",
+      "x": 300,
+      "y": 660,
+      "rad": 0,
+      "displ": 3,
+      "points": [
+        {
+          "x": 200,
+          "y": 618
+        },
+        {
+          "x": 400,
+          "y": 618
+        },
+        {
+          "x": 400,
+          "y": 702
+        },
+        {
+          "x": 200,
+          "y": 702
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "green",
+      "message": "tanque",
+      "selectable": true,
+      "view_name": false,
+      "turn_deg": 1.2,
+      "bullet_count": 80,
+      "parts": [
+        {
+          "name": "morro",
+          "parent": null,
+          "pivot": {
+            "x": 400,
+            "y": 660
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -42
+            },
+            {
+              "x": 26,
+              "y": -26
+            },
+            {
+              "x": 26,
+              "y": 26
+            },
+            {
+              "x": 0,
+              "y": 42
+            }
+          ],
+          "closed": true,
+          "color": "lime"
+        },
+        {
+          "name": "turret",
+          "parent": null,
+          "pivot": {
+            "x": 300,
+            "y": 660
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": -40,
+              "y": -26
+            },
+            {
+              "x": 30,
+              "y": -26
+            },
+            {
+              "x": 46,
+              "y": 0
+            },
+            {
+              "x": 30,
+              "y": 26
+            },
+            {
+              "x": -40,
+              "y": 26
+            }
+          ],
+          "closed": true,
+          "color": "orange",
+          "control": "turret"
+        },
+        {
+          "name": "barrel",
+          "parent": "turret",
+          "pivot": {
+            "x": 46,
+            "y": 0
+          },
+          "rot": 0,
+          "points": [
+            {
+              "x": 0,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": 5
+            },
+            {
+              "x": 0,
+              "y": 5
+            }
+          ],
+          "closed": true,
+          "color": "yellow",
+          "muzzle": {
+            "x": 70,
+            "y": 0
+          }
+        }
+      ]
+    },
+    {
+      "kind": "wire",
+      "id": "acera-norte",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": -150,
+          "y": 500
+        },
+        {
+          "x": 1010,
+          "y": 500
+        }
+      ],
+      "closed": false,
+      "radial": false,
+      "color": "white",
+      "message": "acera norte",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "acera-sur",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": -150,
+          "y": 820
+        },
+        {
+          "x": 1010,
+          "y": 820
+        }
+      ],
+      "closed": false,
+      "radial": false,
+      "color": "white",
+      "message": "acera sur",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "isleta",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 1620.0,
+          "y": 660.0
+        },
+        {
+          "x": 1606.6,
+          "y": 701.1
+        },
+        {
+          "x": 1571.6,
+          "y": 726.6
+        },
+        {
+          "x": 1528.4,
+          "y": 726.6
+        },
+        {
+          "x": 1493.4,
+          "y": 701.1
+        },
+        {
+          "x": 1480.0,
+          "y": 660.0
+        },
+        {
+          "x": 1493.4,
+          "y": 618.9
+        },
+        {
+          "x": 1528.4,
+          "y": 593.4
+        },
+        {
+          "x": 1571.6,
+          "y": 593.4
+        },
+        {
+          "x": 1606.6,
+          "y": 618.9
+        },
+        {
+          "x": 1620.0,
+          "y": 660.0
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "red",
+      "message": "isleta",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "anillo",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 1228.3,
+          "y": 390.0
+        },
+        {
+          "x": 1284.4,
+          "y": 334.7
+        },
+        {
+          "x": 1349.8,
+          "y": 290.8
+        },
+        {
+          "x": 1422.4,
+          "y": 259.9
+        },
+        {
+          "x": 1499.4,
+          "y": 243.1
+        },
+        {
+          "x": 1578.2,
+          "y": 240.9
+        },
+        {
+          "x": 1656.0,
+          "y": 253.6
+        },
+        {
+          "x": 1730.1,
+          "y": 280.6
+        },
+        {
+          "x": 1797.8,
+          "y": 320.9
+        },
+        {
+          "x": 1856.8,
+          "y": 373.1
+        },
+        {
+          "x": 1905.0,
+          "y": 435.5
+        },
+        {
+          "x": 1940.7,
+          "y": 505.8
+        },
+        {
+          "x": 1962.6,
+          "y": 581.5
+        },
+        {
+          "x": 1970.0,
+          "y": 660.0
+        },
+        {
+          "x": 1962.6,
+          "y": 738.5
+        },
+        {
+          "x": 1940.7,
+          "y": 814.2
+        },
+        {
+          "x": 1905.0,
+          "y": 884.5
+        },
+        {
+          "x": 1856.8,
+          "y": 946.9
+        },
+        {
+          "x": 1797.8,
+          "y": 999.1
+        },
+        {
+          "x": 1730.1,
+          "y": 1039.4
+        },
+        {
+          "x": 1656.0,
+          "y": 1066.4
+        },
+        {
+          "x": 1578.2,
+          "y": 1079.1
+        },
+        {
+          "x": 1499.4,
+          "y": 1076.9
+        },
+        {
+          "x": 1422.4,
+          "y": 1060.1
+        },
+        {
+          "x": 1349.8,
+          "y": 1029.2
+        },
+        {
+          "x": 1284.4,
+          "y": 985.3
+        },
+        {
+          "x": 1228.3,
+          "y": 930.0
+        }
+      ],
+      "closed": false,
+      "radial": false,
+      "color": "white",
+      "message": "anillo",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "casa-1",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 95.0,
+          "y": 315.0
+        },
+        {
+          "x": 265.0,
+          "y": 315.0
+        },
+        {
+          "x": 265.0,
+          "y": 445.0
+        },
+        {
+          "x": 95.0,
+          "y": 445.0
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "cyan",
+      "message": "casa",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "casa-2",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 425.0,
+          "y": 290.0
+        },
+        {
+          "x": 615.0,
+          "y": 290.0
+        },
+        {
+          "x": 615.0,
+          "y": 430.0
+        },
+        {
+          "x": 425.0,
+          "y": 430.0
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "magenta",
+      "message": "casa",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "casa-3",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 780.0,
+          "y": 330.0
+        },
+        {
+          "x": 940.0,
+          "y": 330.0
+        },
+        {
+          "x": 940.0,
+          "y": 450.0
+        },
+        {
+          "x": 780.0,
+          "y": 450.0
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "yellow",
+      "message": "casa",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "tejado-2",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 425,
+          "y": 290
+        },
+        {
+          "x": 520,
+          "y": 240
+        },
+        {
+          "x": 615,
+          "y": 290
+        }
+      ],
+      "closed": false,
+      "radial": false,
+      "color": "magenta",
+      "message": "tejado",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "casa-4",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 170.0,
+          "y": 925.0
+        },
+        {
+          "x": 350.0,
+          "y": 925.0
+        },
+        {
+          "x": 350.0,
+          "y": 1055.0
+        },
+        {
+          "x": 170.0,
+          "y": 1055.0
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "orange",
+      "message": "casa",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "casa-5",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 590.0,
+          "y": 940.0
+        },
+        {
+          "x": 790.0,
+          "y": 940.0
+        },
+        {
+          "x": 790.0,
+          "y": 1080.0
+        },
+        {
+          "x": 590.0,
+          "y": 1080.0
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "cyan",
+      "message": "casa",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "tejado-5",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 590,
+          "y": 940
+        },
+        {
+          "x": 690,
+          "y": 880
+        },
+        {
+          "x": 790,
+          "y": 940
+        }
+      ],
+      "closed": false,
+      "radial": false,
+      "color": "cyan",
+      "message": "tejado",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "arbol-1",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 1060,
+          "y": 1000
+        },
+        {
+          "x": 1030,
+          "y": 1060
+        },
+        {
+          "x": 1090,
+          "y": 1060
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "lime",
+      "message": "árbol",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "wire",
+      "id": "arbol-2",
+      "x": 0,
+      "y": 0,
+      "rad": 0,
+      "displ": 1,
+      "points": [
+        {
+          "x": 2020,
+          "y": 340
+        },
+        {
+          "x": 1980,
+          "y": 420
+        },
+        {
+          "x": 2060,
+          "y": 420
+        }
+      ],
+      "closed": true,
+      "radial": false,
+      "color": "lime",
+      "message": "árbol",
+      "selectable": true,
+      "view_name": false
+    },
+    {
+      "kind": "text",
+      "id": "rotulo-1",
+      "x": 120,
+      "y": 460,
+      "msg": "CALLE MAYOR",
+      "color": "green",
+      "view_name": false
+    },
+    {
+      "kind": "text",
+      "id": "rotulo-2",
+      "x": 1420,
+      "y": 470,
+      "msg": "PLAZA;;ROTONDA",
+      "color": "green",
+      "view_name": false
+    }
+  ]
+}

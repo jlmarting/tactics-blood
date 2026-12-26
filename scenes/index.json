@@ -19,6 +19,11 @@
       "id": "tanque",
       "name": "Tanque (piezas jerárquicas)",
       "file": "scenes/tanque.json"
+    },
+    {
+      "id": "aldea",
+      "name": "Aldea (calles y rotonda)",
+      "file": "scenes/aldea.json"
     }
   ]
 }
