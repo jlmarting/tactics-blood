@@ -70,6 +70,22 @@ pub fn World.set_token(mut w: World, id: str) -> bool {
     }
 }
 
+/// Rotates the operator-controlled turret piece of `token_id` (first piece with control turret).
+pub fn rotate_turret(mut w: World, token_id: str, delta: f64) -> bool {
+    match find_token_index(w.tokens, token_id) {
+        .Some(idx) => {
+            match part_turret_index(w.tokens[idx]) {
+                .Some(ti) => {
+                    let name = w.tokens[idx].parts[ti].name.clone()
+                    part_rotate(mut w.tokens[idx], name, delta)
+                }
+                .None => false
+            }
+        }
+        .None => false
+    }
+}
+
 pub fn World.selected_index(w: World) -> Option<u64> {
     if w.token_index < 0 { return .None }
     let idx = w.token_index.to_u64()
@@ -299,4 +315,27 @@ test "set_token finds by id and rejects unknown" {
     assert w.tokens[idx].id == "block1"
     assert !w.set_token("nope")
     assert w.token_id == "block1"
+}
+
+test "rotate_turret turns only the turret piece" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.points = [Pt.new(0.0, 0.0), Pt.new(10.0, 0.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(5.0, 5.0)
+        points: [Pt.new(1.0, 0.0)]
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    assert rotate_turret(mut w, "tank", 0.5)
+    assert w.tokens[0].parts[0].rot == 0.5
+    assert w.tokens[0].x == 0.0 && w.tokens[0].points[1].x == 10.0
+    assert !rotate_turret(mut w, "ghost", 0.5)
+    let u = new_wire("plain", 0.0, 0.0)
+    u.parts.push(Part { name: "hull", parent: -1i64, points: [] })
+    w.tokens.push(u)
+    assert !rotate_turret(mut w, "plain", 0.5)
+    assert w.tokens[1].parts[0].rot == 0.0
 }
