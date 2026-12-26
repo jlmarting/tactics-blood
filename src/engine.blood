@@ -184,6 +184,17 @@ pub fn resolver(mut w: World) {
         }
         ci += 1
     }
+    if w.turret_left || w.turret_right {
+        let dir: f64 = if w.turret_left && !w.turret_right { -1.0 } else if w.turret_right && !w.turret_left { 1.0 } else { 0.0 }
+        if dir != 0.0 {
+            if w.selected_index() is .Some(idx) {
+                if part_turret_index(w.tokens[idx]) is .Some(ti) {
+                    let name = w.tokens[idx].parts[ti].name.clone()
+                    let _ = part_rotate(mut w.tokens[idx], name, TURRET_TURN_STEP * dir)
+                }
+            }
+        }
+    }
 }
 
 /// Placeholder token used only in unreachable `try_remove` fallbacks.
@@ -470,15 +481,6 @@ pub fn key_press(mut w: World, code: u32) {
         w.tokens.push(move wt)
         let _ = w.set_token(id)
         w.drawing.clear()
-    } else if code == 100u32 {
-        w.drawing.clear()
-    } else if code == 115u32 {
-        let wt = new_wire("demo", 0.0, 0.0)
-        wire_load(mut wt, Pt { x: -250.0, y: 0.0 })
-        wire_load(mut wt, Pt { x: 250.0, y: 0.0 })
-        w.tokens.push(move wt)
-        let _ = w.set_token("demo")
-        w.drawing.clear()
     }
 }
 
@@ -493,16 +495,24 @@ pub fn canvas_click(mut w: World, client_x: f64, client_y: f64) {
 
 fn key_to_cmd(code: u32) -> Option<u8> {
     match code {
-        37u32 => .Some(CMD_LEFT)
-        38u32 => .Some(CMD_UP)
-        39u32 => .Some(CMD_RIGHT)
-        40u32 => .Some(CMD_DOWN)
+        37u32 | 65u32 => .Some(CMD_LEFT)
+        38u32 | 87u32 => .Some(CMD_UP)
+        39u32 | 68u32 => .Some(CMD_RIGHT)
+        40u32 | 83u32 => .Some(CMD_DOWN)
         32u32 => .Some(CMD_FIRE)
         _ => .None
     }
 }
 
+/// Held turret keys: Q turns left, E turns right.
+fn key_to_turret(code: u32) -> i32 {
+    if code == 81u32 { -1i32 } else if code == 69u32 { 1i32 } else { 0i32 }
+}
+
 pub fn key_down(mut w: World, code: u32) {
+    let turn = key_to_turret(code)
+    if turn < 0i32 { w.turret_left = true }
+    if turn > 0i32 { w.turret_right = true }
     let cmd = key_to_cmd(code)
     if cmd is .Some(c) {
         let found = false
@@ -516,6 +526,9 @@ pub fn key_down(mut w: World, code: u32) {
 }
 
 pub fn key_up(mut w: World, code: u32) {
+    let turn = key_to_turret(code)
+    if turn < 0i32 { w.turret_left = false }
+    if turn > 0i32 { w.turret_right = false }
     let cmd = key_to_cmd(code)
     if cmd is .Some(c) {
         let i: u64 = 0
@@ -594,6 +607,71 @@ test "keyboard mapkey deduplicates and removes on keyup" {
     assert w.mapkey[0] == CMD_FIRE
 }
 
+test "WASD maps to the same movement commands as the arrows" {
+    let w = new_world("general", 0.0)
+    key_down(mut w, 87u32) // W
+    key_down(mut w, 65u32) // A
+    key_down(mut w, 83u32) // S
+    key_down(mut w, 68u32) // D
+    assert w.mapkey.len() == 4u64
+    assert w.mapkey[0] == CMD_UP
+    assert w.mapkey[1] == CMD_LEFT
+    assert w.mapkey[2] == CMD_DOWN
+    assert w.mapkey[3] == CMD_RIGHT
+    key_up(mut w, 87u32)
+    key_up(mut w, 68u32)
+    assert w.mapkey.len() == 2u64
+}
+
+test "turret turns continuously while the key is held" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 0.0, 0.0)
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(0.0, 0.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    key_down(mut w, 81u32) // Q
+    resolver(mut w)
+    resolver(mut w)
+    resolver(mut w)
+    key_up(mut w, 81u32)
+    resolver(mut w)
+    let rot = w.tokens[0].parts[0].rot
+    assert approx(rot, TURRET_TURN_STEP * -3.0)
+    key_down(mut w, 69u32) // E
+    resolver(mut w)
+    key_up(mut w, 69u32)
+    assert approx(w.tokens[0].parts[0].rot, TURRET_TURN_STEP * -2.0)
+}
+
+test "chassis and turret move in the same tick" {
+    let w = blank_world(0.0)
+    let t = new_wire("tank", 100.0, 100.0)
+    t.displ = 5.0
+    t.points = [Pt.new(90.0, 90.0), Pt.new(110.0, 110.0)]
+    t.parts.push(Part {
+        name: "turret"
+        parent: -1i64
+        pivot: Pt.new(100.0, 100.0)
+        points: []
+        control: PART_CONTROL_TURRET
+    })
+    w.tokens.push(t)
+    w.token_index = 0
+    key_down(mut w, 87u32) // W
+    key_down(mut w, 69u32) // E
+    resolver(mut w)
+    assert w.tokens[0].x > 100.0
+    assert approx(w.tokens[0].parts[0].rot, TURRET_TURN_STEP)
+    key_up(mut w, 87u32)
+    key_up(mut w, 69u32)
+}
+
 test "editor n/d/s and canvas click" {
     let w = new_world("rectangles", 0.0)
     resize(mut w, 800.0, 600.0)
@@ -606,12 +684,13 @@ test "editor n/d/s and canvas click" {
     assert w.tokens[3].kind is .Wire
     assert w.tokens[3].points.len() == 2
     assert w.has_token_id && w.token_id == "wiretoken3"
-    key_press(mut w, 115u32) // s
-    assert w.has_token_id && w.token_id == "demo"
-    assert w.tokens.len() == 5
+    // `s` y `d` ya no son atajos: son movimiento WASD. `n` sigue creando el wire.
     canvas_click(mut w, 10.0, 20.0)
+    key_press(mut w, 115u32) // s
+    assert w.tokens.len() == 4
+    assert w.drawing.len() == 1
     key_press(mut w, 100u32) // d
-    assert w.drawing.len() == 0
+    assert w.drawing.len() == 1
 }
 
 test "stop-go pauses logic" {

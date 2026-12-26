@@ -32,6 +32,9 @@ pub struct World {
     pub effect: u8 = EFFECT_DAMAGE
     pub build_example: str = "general"
     pub mapkey: Vec<u8> = []
+    /// Held turret keys (Q/E): turn the operator piece every logic tick.
+    pub turret_left: bool = false
+    pub turret_right: bool = false
     pub arr_len: u64 = 0
     pub last_time_ms: f64 = 0.0
     pub last_logic_ms: f64 = 0.0

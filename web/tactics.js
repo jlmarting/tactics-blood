@@ -1324,13 +1324,6 @@ function pressCode(e) {
   return code || 0
 }
 
-function rotateSelectedTurret(delta) {
-  const id = lastSnapshot && lastSnapshot.selectedId
-  if (!id || !wasm) return false
-  const ok = withUtf8(id, (ptr, len) => wasm.tactics_part_rotate(handle, ptr, len, delta))
-  return !!ok
-}
-
 function isTypingTarget(el) {
   if (!el) return false
   const tag = (el.tagName || '').toLowerCase()
@@ -1338,13 +1331,9 @@ function isTypingTarget(el) {
 }
 
 function bindInput() {
+  // WASD/flechas mueven, Q/E giran la torreta: todo lo resuelve el motor cada tick.
   document.onkeydown = (e) => {
-    if (!editor.open && (e.keyCode === 81 || e.keyCode === 69) && !isTypingTarget(e.target)) {
-      if (rotateSelectedTurret(e.keyCode === 81 ? -0.08 : 0.08)) {
-        e.preventDefault()
-        return
-      }
-    }
+    if (isTypingTarget(e.target)) return
     wasm.tactics_key_down(handle, downCode(e))
   }
   document.onkeyup = (e) => wasm.tactics_key_up(handle, downCode(e))

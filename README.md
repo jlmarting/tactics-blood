@@ -33,15 +33,15 @@ python3 -m http.server 8000
 # abrir http://127.0.0.1:8000/index.html
 ```
 
-Controles de escritorio: flechas para mover/girar el token seleccionado, espacio para
-disparar, `N` para crear un polígono con los clics previos, `D` para borrar el trazado y `S`
-para la línea de demo. En **móvil/táctil** aparece un HUD superpuesto: cruceta (`▲ ◀ ▶ ▼`)
+Controles de escritorio: **WASD** (o flechas) para mover/girar el token seleccionado,
+**Q/E** para girar su torreta mientras se mueve, ESPACIO para disparar y `N` para crear un
+polígono con los clics previos. (`D` y `S` ya no son atajos: son movimiento.) En **móvil/táctil** aparece un HUD superpuesto: cruceta (`▲ ◀ ▶ ▼`)
 abajo a la izquierda y botón `FUEGO` abajo a la derecha, con multi-touch (se puede avanzar y
 disparar a la vez), sin zoom ni scroll de página; el toque en el canvas añade vértices al
 editor. El panel lateral permite Stop/Go, Auto FPS, rejilla, colisionadores, viewport,
 detección de colisión del token seleccionado, IDs/salud, modo debug (pico), zoom, efecto de
-bala y selección de token. Con un token de piezas seleccionado, `Q`/`E` giran su torreta
-sin mover el chasis.
+bala y selección de token. Con un token de piezas seleccionado, `Q`/`E` giran su torreta de
+forma continua (por tick de lógica) y a la vez que el chasis se mueve con WASD.
 
 ## Editor de escenarios
 

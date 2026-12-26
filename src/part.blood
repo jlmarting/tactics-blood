@@ -4,6 +4,8 @@ namespace tactics
 pub const PART_CONTROL_NONE: u8 = 0u8
 pub const PART_CONTROL_TURRET: u8 = 1u8
 pub const PART_MAX_DEPTH: u64 = 4u64
+/// Giro de torreta por tick de lógica (≈2,6 rad/s a 60 Hz).
+pub const TURRET_TURN_STEP: f64 = 0.0436
 
 /// One piece of a composite token. `points` are local to the piece (relative to `pivot`,
 /// which lives in the parent's coordinate system: world coordinates when `parent < 0`).

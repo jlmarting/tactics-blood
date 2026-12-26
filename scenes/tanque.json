@@ -21,10 +21,22 @@
       "rad": 0,
       "displ": 4,
       "points": [
-        { "x": 300, "y": 260 },
-        { "x": 500, "y": 260 },
-        { "x": 510, "y": 340 },
-        { "x": 290, "y": 340 }
+        {
+          "x": 300,
+          "y": 260
+        },
+        {
+          "x": 500,
+          "y": 260
+        },
+        {
+          "x": 510,
+          "y": 340
+        },
+        {
+          "x": 290,
+          "y": 340
+        }
       ],
       "closed": true,
       "radial": false,
@@ -37,14 +49,32 @@
         {
           "name": "turret",
           "parent": null,
-          "pivot": { "x": 400, "y": 300 },
+          "pivot": {
+            "x": 400,
+            "y": 300
+          },
           "rot": 0,
           "points": [
-            { "x": -40, "y": -26 },
-            { "x": 30, "y": -26 },
-            { "x": 46, "y": 0 },
-            { "x": 30, "y": 26 },
-            { "x": -40, "y": 26 }
+            {
+              "x": -40,
+              "y": -26
+            },
+            {
+              "x": 30,
+              "y": -26
+            },
+            {
+              "x": 46,
+              "y": 0
+            },
+            {
+              "x": 30,
+              "y": 26
+            },
+            {
+              "x": -40,
+              "y": 26
+            }
           ],
           "closed": true,
           "color": "orange",
@@ -53,24 +83,42 @@
         {
           "name": "barrel",
           "parent": "turret",
-          "pivot": { "x": 46, "y": 0 },
+          "pivot": {
+            "x": 46,
+            "y": 0
+          },
           "rot": 0,
           "points": [
-            { "x": 0, "y": -5 },
-            { "x": 70, "y": -5 },
-            { "x": 70, "y": 5 },
-            { "x": 0, "y": 5 }
+            {
+              "x": 0,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": -5
+            },
+            {
+              "x": 70,
+              "y": 5
+            },
+            {
+              "x": 0,
+              "y": 5
+            }
           ],
           "closed": true,
           "color": "yellow",
-          "muzzle": { "x": 70, "y": 0 }
+          "muzzle": {
+            "x": 70,
+            "y": 0
+          }
         }
       ]
     },
     {
       "kind": "collider",
       "id": "blanco1",
-      "x": 700,
+      "x": 760,
       "y": 300,
       "rad": 0,
       "displ": 1,
@@ -89,7 +137,7 @@
       "id": "ayuda",
       "x": 250,
       "y": 200,
-      "msg": "Tanque jerárquico;;Q/E giran la torreta;;ESPACIO dispara;;flechas mueven el chasis",
+      "msg": "Tanque jerárquico;;WASD mueve el chasis;;Q/E giran la torreta;;ESPACIO dispara",
       "color": "green",
       "view_name": false
     }

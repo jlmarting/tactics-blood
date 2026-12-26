@@ -22,9 +22,12 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 - Disparo desde la boca de una pieza: un `wire` con `muzzle` dispara desde ahí y hereda el
   ángulo de la pieza; sin boca se mantiene el offset de 65 px.
 - ABI `tactics_part_rotate(handle, id, delta)` y `TACTICS_ABI_VERSION` a 2.
-- Host: `Q`/`E` giran la torreta del token seleccionado; sección **Piezas** en el editor con
-  alta/baja, padre, pivote, giro, color, control, boca y puntos, y resaltado de la pieza en
-  el canvas.
+- Controles: **WASD** mueve/gira (mismos comandos que las flechas) y **Q/E** giran la
+  torreta de forma continua (teclas mantenidas en el motor, `TURRET_TURN_STEP` por tick),
+  de modo que chasis y torreta se mueven a la vez. Se retiran los atajos `d` (borrar
+  trazado) y `s` (línea demo), que chocaban con WASD; `n` sigue creando el wire.
+- Host: sección **Piezas** en el editor con alta/baja, padre, pivote, giro, color, control,
+  boca y puntos, y resaltado de la pieza en el canvas.
 - Escena `scenes/tanque.json` (chasis + torreta + cañón) y 19 tests Blood nuevos (75 en
   total) con smoke WASM ampliado.
 
