@@ -77,6 +77,10 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y e
 
 ### Fixed
 
+- El centro del token (`x,y`, el punto verde) se desacoplaba del casco al moverse: la rotación
+  se componía sobre el centro **nuevo** y se volvía a sumar el desplazamiento, con `res.dx`
+  sin redondear frente al centro redondeado. Deriva medida: 3,3 px en 40 pasos de mover+girar;
+  ahora 0. Afecta también a los pivotes de las piezas, que siguen el mismo camino.
 - Los wires ya no comparten área al chocar: `wire_shapes_overlap` detecta también la
   contención (una forma dentro de otra, sin cruce de aristas) y `resolver` deshace el paso con
   `wire_restore_backup` en vez de limitarse a deshabilitar el wire; el choque se reporta como

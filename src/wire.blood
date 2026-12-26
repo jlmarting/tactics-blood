@@ -66,23 +66,23 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
     let rad_delta = (t.last_rad - res.rad) * -1.0
     let c = std.f64.cos(rad_delta)
     let s = std.f64.sin(rad_delta)
-    let nx = res.x
-    let ny = res.y
-    t.x = nx
-    t.y = ny
+    // El giro se compone sobre el centro ANTERIOR y después se traslada: rotar sobre el
+    // centro nuevo y volver a sumar el desplazamiento desacoplaba el casco de `x,y`.
+    let ox = t.x
+    let oy = t.y
+    t.x = res.x
+    t.y = res.y
     t.rad = res.rad
+    // El desplazamiento aplicado a los vértices es el del centro redondeado, no `res.dx`:
+    // si no, el casco y `x,y` derivan el uno del otro ~0,5 px por paso.
+    let dx = res.x - ox
+    let dy = res.y - oy
     let i: u64 = 0
     while i < t.points.len() {
-        let px = t.points[i].x
-        let py = t.points[i].y
-        // Sin redondeo: redondear los vértices en el sistema que gira los deforma y los
-        // aleja del centro (el morro se despegaba del casco tras muchos giros).
-        let rx = px - t.x
-        let ry = py - t.y
-        let tx = t.x + (c * rx) - (s * ry) + res.dx
-        let ty = t.y + (s * rx) + (c * ry) + res.dy
-        t.points[i].x = tx
-        t.points[i].y = ty
+        let rx = t.points[i].x - ox
+        let ry = t.points[i].y - oy
+        t.points[i].x = ox + (c * rx) - (s * ry) + dx
+        t.points[i].y = oy + (s * rx) + (c * ry) + dy
         i += 1
     }
     // Las piezas de primer nivel viven en el mismo sistema que los puntos: giran y se
@@ -90,13 +90,10 @@ pub fn wire_apply_move(mut t: Token, res: MoveResult) {
     let k: u64 = 0
     while k < t.parts.len() {
         if t.parts[k].parent < 0i64 {
-            let vx = t.parts[k].pivot.x
-            let vy = t.parts[k].pivot.y
-            // Sin redondeo: el pivote conserva precisión y no acumula deriva al girar.
-            let rx = vx - t.x
-            let ry = vy - t.y
-            t.parts[k].pivot.x = t.x + (c * rx) - (s * ry) + res.dx
-            t.parts[k].pivot.y = t.y + (s * rx) + (c * ry) + res.dy
+            let rx = t.parts[k].pivot.x - ox
+            let ry = t.parts[k].pivot.y - oy
+            t.parts[k].pivot.x = ox + (c * rx) - (s * ry) + dx
+            t.parts[k].pivot.y = oy + (s * rx) + (c * ry) + dy
         }
         k += 1
     }
@@ -387,4 +384,19 @@ test "rectangle inside and collision" {
     assert !rectangle_is_collisioning(r, other)
     let overlap = new_rectangle("x", 2.0, 2.0, 10.0, 10.0)
     assert rectangle_is_collisioning(r, overlap)
+}
+
+test "the wire centre stays on the hull centroid after moving" {
+    let t = new_wire("tank", 100.0, 100.0)
+    t.points = [Pt.new(60.0, 60.0), Pt.new(140.0, 60.0), Pt.new(140.0, 140.0), Pt.new(60.0, 140.0)]
+    let i: u64 = 0
+    while i < 40u64 {
+        let _ = wire_move(mut t, CMD_UP, 5.0)
+        let _ = wire_move(mut t, CMD_LEFT, 0.0)
+        i += 1u64
+    }
+    let cx = (t.points[0].x + t.points[1].x + t.points[2].x + t.points[3].x) / 4.0
+    let cy = (t.points[0].y + t.points[1].y + t.points[2].y + t.points[3].y) / 4.0
+    assert std.f64.abs(cx - t.x) < 1.0e-9
+    assert std.f64.abs(cy - t.y) < 1.0e-9
 }

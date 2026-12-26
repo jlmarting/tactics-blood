@@ -169,9 +169,11 @@ W_part(p) = W_padre(pivot + R(rot) · p)             // puntos locales al pivote
 El ángulo de mundo de una pieza es `parts_angle + Σ rot` de su cadena. Los pivotes de primer
 nivel viven en **coordenadas de mundo**, igual que los `points`: `wire_apply_move` los rota y
 traslada con el chasis (y `translate_token`, al arrastrar o duplicar), y `parts_angle`
-acumula esa rotación. La rotación se aplica **sin redondear** los vértices: redondear en el
-sistema que gira deformaba el polígono y lo alejaba de su centro, y el morro se despegaba
-del casco tras muchos giros (medido: 35 px en 480 pasos, ahora 0). Por eso la torreta va montada y no se queda atrás al mover o girar el
+acumula esa rotación. La rotación se compone sobre el **centro anterior** del token y después se traslada por el
+delta del centro ya redondeado (`res.x − x`), sin redondear los vértices: rotar sobre el centro
+nuevo y sumar `res.dx` desacoplaba el casco de `x,y` (~0,5 px por paso) y redondear en el sistema
+que gira deformaba el polígono. Ambos efectos hacían que el centro y las piezas se despegaran
+del casco; ahora la deriva es exactamente 0. Por eso la torreta va montada y no se queda atrás al mover o girar el
 casco. Al exportar el JSON, `parts_angle` se hornea en el `rot` de las piezas de primer nivel,
 de modo que la escena guardada describe la pose actual. `part_validate` exige `parent < índice` (orden topológico), nombres
 únicos y profundidad máxima 4; un árbol inválido hace fallar la carga de la escena.
